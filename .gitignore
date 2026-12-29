@@ -10,8 +10,6 @@
 
 !gamedata
 !gamedata/tf2.incrementalfortress.txt
-!gamedata/sigsegv
-!gamedata/sigsegv/custom_attributes.txt
 
 !scripting
 !scripting/IncFort
