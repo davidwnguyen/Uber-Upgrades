@@ -497,6 +497,7 @@ public void OnPluginStart()
 	SetConVarFloat(FindConVar("tf_parachute_aircontrol"), 50000.0, true, false);
 	SetConVarFloat(FindConVar("tf_parachute_maxspeed_xy"), 100000.0, true, false);
 	SetConVarFloat(FindConVar("tf_parachute_maxspeed_z"), 10.0, true, false);
+	SetConVarFloat(FindConVar("tf_parachute_maxspeed_onfire_z"), 10.0, true, false);
 	//Database
 	/*
 	char queryString[512];
