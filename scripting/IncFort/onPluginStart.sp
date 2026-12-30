@@ -20,6 +20,10 @@ InitializeConfigs()
 			given_upgrd_classnames_tweak_idx[i] = -1
 			given_upgrd_list_nb[i] = 0
 		}
+		if (g_WeaponCatMap == null)
+			g_WeaponCatMap = new StringMap();
+		else
+			g_WeaponCatMap.Clear();
 		_load_cfg_files();
 	}
 	PrintToChatAll("IF Configs Reloaded");
@@ -39,12 +43,6 @@ public UberShopDefineUpgradeTabs()
 			currentitem_idx[i][j] = 20000
 			client_spent_money[i][j] = 0.0
 			client_tweak_highest_requirement[i][j] = 0.0;
-			int k = 0
-			while (k < MAX_ATTRIBUTES)
-			{
-				upgrades_ref_to_idx[i][j][k] = 20000
-				k++
-			}
 			j++
 		}	
 		++i
@@ -217,6 +215,20 @@ public OnMapStart()
 
 	int i = FindEntityByClassname(-1, "tf_logic_mann_vs_machine");
 	if (i > MaxClients && IsValidEdict(i)) isMvM = true;
+	if (g_HomingEntities != null) g_HomingEntities.Clear();
+	if (g_SentryEntities != null) g_SentryEntities.Clear();
+	if (g_FireballEntities != null) g_FireballEntities.Clear();
+	if (g_AimlessEntities != null) g_AimlessEntities.Clear();
+	if (g_BoomerangEntities != null) g_BoomerangEntities.Clear();
+	for (int e = 0; e < MAXENTITIES; ++e)
+	{
+		isProjectile[e] = false;
+		g_TrackedMask[e] = 0;
+		g_FireballMaxDistSq[e] = 0.0;
+		g_UberCheckActive[e] = false;
+		ClearShouldNotHome(e);
+		ClearShouldNotHit(e);
+	}
 	//DeleteSavedPlayerData();
 	ResetVariables();
 }
@@ -248,7 +260,6 @@ public void OnPluginStart()
 	
 	CreateTimer(1.0, Timer_Second, _, TIMER_REPEAT);
 	CreateTimer(10.0, Timer_EveryTenSeconds, _, TIMER_REPEAT);
-	CreateTimer(0.1, Timer_Every100MS, _, TIMER_REPEAT);
 
 	OwnerOffset = FindSendPropInfo("CBaseObject", "m_hBuilder");
 
@@ -374,13 +385,15 @@ public void OnPluginStart()
 	else
 		DHookEnableDetour(g_DHookValidVelocity, false, CheckEntityVelocity);
 
-	//Recoil changes
+	//Recoil changes (disabled: OnRecoilApplied body is commented out)
+	/*
 	Handle g_DHookRecoil = DHookCreateFromConf(hConf, "CBasePlayer::SetPunchAngle()");
 	
 	if(g_DHookRecoil == null)
 		PrintToServer("CustomAttrs | Recoil patch fucked up.");
 	else
 		DHookEnableDetour(g_DHookRecoil, false, OnRecoilApplied);
+	*/
 
 	//Dragon's Fury Range Upgrade
 	Handle g_DHookFireballRange = DHookCreateFromConf(hConf, "CTFProjectile_BallOfFire::DistanceLimitThink()");
@@ -492,6 +505,7 @@ public void OnPluginStart()
 	hArmorYPos = RegClientCookie("razor_armorypos", "Y Coordinate of armor bar.", CookieAccess_Protected);
 	respawnMenu = RegClientCookie("if_respawnmenu", "Toggles if you get the respawn menu on spawn.", CookieAccess_Protected);
 	particleToggle = RegClientCookie("particleToggle", "Toggles if you can see particles such as lightning enchantment on yourself.", CookieAccess_Protected);
+	g_hThirdPersonCookie = FindClientCookie("tp_cookie");
 	//Config
 	SetConVarFloat(FindConVar("sv_maxvelocity"), 1000000000.0, true, false);
 	SetConVarFloat(FindConVar("tf_parachute_aircontrol"), 50000.0, true, false);
@@ -530,15 +544,22 @@ public void OnPluginStart()
 	for (int i = 1; i <= MaxClients; ++i)
 		if(IsValidClient3(i))
 			OnClientPutInServer(i);
+	g_HomingEntities = new ArrayList();
+	g_SentryEntities = new ArrayList();
+	g_FireballEntities = new ArrayList();
+	g_AimlessEntities = new ArrayList();
+	g_BoomerangEntities = new ArrayList();
 	int i = -1;
 	while ((i = FindEntityByClassname(i, "obj_sentrygun")) != -1){
-		isEntitySentry[i] = true;
+		TrackSentryEntity(i);
 	}
 
 	weaponFireRateMap = CreateTrie();
 	projectilePropertyMap = CreateTrie();
 	projectileLifespanMap = CreateTrie();
+	g_WeaponDPSMap = new StringMap();
 	PopulateFireRateMap();
+	PopulateWeaponDPSMap();
 	PopulateArcaneMap();
 	PopulateProjectilePropertyMap();
 	PopulateProjectileLifespanMap();
@@ -550,6 +571,14 @@ public OnPluginEnd()
 	hudSpells.Close();
 	hudAbility.Close();
 	hudStatus.Close();
+	delete g_HomingEntities;
+	delete g_SentryEntities;
+	delete g_FireballEntities;
+	delete g_AimlessEntities;
+	delete g_BoomerangEntities;
+	delete g_WeaponDPSMap;
+	delete g_WeaponCatMap;
+	delete g_hThirdPersonCookie;
 	for(int i=0; i<=MaxClients; ++i)
 	{
 		if(!IsValidClient3(i)){continue;}
@@ -571,4 +600,9 @@ public void OnLibraryAdded(const char[] name)
 	{
 		g_NativeVotes = true;
 	}
+}
+public void OnAllPluginsLoaded()
+{
+	if (g_hThirdPersonCookie == null)
+		g_hThirdPersonCookie = FindClientCookie("tp_cookie");
 }

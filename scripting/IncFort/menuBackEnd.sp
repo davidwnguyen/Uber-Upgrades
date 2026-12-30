@@ -14,7 +14,7 @@ public MenuHandler_UpgradeChoice(Menu menu, MenuAction action, client, param2)
 		if(upgrades[upgrade_choice].is_global)
 			slot = 4;
 
-		int inum = upgrades_ref_to_idx[client][slot][upgrade_choice]
+		int inum = GetUpgradeRefIdx(client, slot, upgrade_choice);
 		int rate = getUpgradeRate(client);
 		if(canBypassRestriction[client] == false && upgrades[upgrade_choice].requirement > (StartMoney + additionalstartmoney))
 		{
@@ -80,7 +80,6 @@ public MenuHandler_UpgradeChoice(Menu menu, MenuAction action, client, param2)
 				firstTimeBuying = true;
 				inum = currentupgrades_number[client][slot]
 				currentupgrades_number[client][slot]++
-				upgrades_ref_to_idx[client][slot][upgrade_choice] = inum;
 				currentupgrades_idx[client][slot][inum] = upgrade_choice 
 				currentupgrades_val[client][slot][inum] = upgrades[upgrade_choice].i_val;
 			}
@@ -182,7 +181,6 @@ public MenuHandler_UpgradeChoice(Menu menu, MenuAction action, client, param2)
 			{
 				inum = currentupgrades_number[client][slot]
 				currentupgrades_number[client][slot]++
-				upgrades_ref_to_idx[client][slot][upgrade_choice] = inum;
 				currentupgrades_idx[client][slot][inum] = upgrade_choice 
 				currentupgrades_val[client][slot][inum] = upgrades[upgrade_choice].i_val;
 			}
@@ -701,7 +699,8 @@ public MenuHandler_SpecialUpgradeChoice(Handle menu, MenuAction:action, client, 
 				for (int i = 0; i < tweaks[spTweak].nb_att; ++i)
 				{
 					int upgrade_choice = tweaks[spTweak].att_idx[i]
-					UpgradeItem(client, upgrade_choice, upgrades_ref_to_idx[client][slot][upgrade_choice], tweaks[spTweak].att_ratio[i], slot, true);
+					int tweakInum = GetUpgradeRefIdx(client, slot, upgrade_choice);
+					UpgradeItem(client, upgrade_choice, tweakInum, tweaks[spTweak].att_ratio[i], slot, true);
 				}
 				GiveNewUpgradedWeapon_(client, slot)
 				client_spent_money[client][slot] += tweaks[spTweak].cost;
@@ -713,7 +712,7 @@ public MenuHandler_SpecialUpgradeChoice(Handle menu, MenuAction:action, client, 
 				for (int i = 0; i < tweaks[spTweak].nb_att; ++i)
 				{
 					int upgrade_choice = tweaks[spTweak].att_idx[i]
-					int tmp_ref_idx = upgrades_ref_to_idx[client][slot][upgrade_choice]
+					int tmp_ref_idx = GetUpgradeRefIdx(client, slot, upgrade_choice);
 					// In this case, the tweak hasn't been selected at all.
 					if (tmp_ref_idx == 20000)
 					{
@@ -739,7 +738,7 @@ public MenuHandler_SpecialUpgradeChoice(Handle menu, MenuAction:action, client, 
 					for (int i = 0; i < tweaks[spTweak].nb_att; ++i)
 					{
 						int upgrade_choice = tweaks[spTweak].att_idx[i]
-						int tmp_ref_idx = upgrades_ref_to_idx[client][slot][upgrade_choice]
+						int tmp_ref_idx = GetUpgradeRefIdx(client, slot, upgrade_choice);
 						if (tmp_ref_idx != 20000)
 						{
 							float tmp_val = upgrades[upgrade_choice].ratio*tweaks[spTweak].att_ratio[i];

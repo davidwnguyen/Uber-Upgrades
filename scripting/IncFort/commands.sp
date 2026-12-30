@@ -624,7 +624,7 @@ public Action:TestCommand(client, args)
 		for(int i = 0; i < MAX_ATTRIBUTES_ITEM; ++i)
 		{
 			PrintToChat(client, "currentUpgradesIDX %i", currentupgrades_idx[client][s][i]);
-			PrintToChat(client, "upgrades_ref_to_idx %i", upgrades_ref_to_idx[client][s][currentupgrades_idx[client][s][i]]);
+			PrintToChat(client, "upgrades_ref_to_idx %i", GetUpgradeRefIdx(client, s, currentupgrades_idx[client][s][i]));
 			PrintToChat(client, "currentUpgradesVal %.2f", currentupgrades_val[client][s][i]);
 		}
 		PrintToChat(client, "currentUpgradesNumber %i", currentupgrades_number[client][s]);

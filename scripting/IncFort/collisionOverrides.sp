@@ -95,6 +95,7 @@ public Action OnStartTouchSplittingThunder(entity, other){
 }
 public Action:OnSplittingThunderCollision(entity, client)
 {
+	SDKUnhook(entity, SDKHook_Touch, OnSplittingThunderCollision);
 	int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
 	if(!IsValidClient3(owner) || client == owner)
 		return Plugin_Continue;
@@ -117,6 +118,7 @@ public Action:OnStartTouchSunlightSpear(entity, other)
 }
 public Action:OnSunlightSpearCollision(entity, client)
 {
+	SDKUnhook(entity, SDKHook_Touch, OnSunlightSpearCollision);
 	bool dealtDamage = false;
 
 	if(IsValidForDamage(client))
@@ -357,7 +359,7 @@ public Action:OnCollisionSentryBolt(entity, client)
 			{
 				SDKHooks_TakeDamage(client, entity, owner, projectileDamage[entity], DMG_BULLET|DMG_IGNOREHOOK, _, _,_,false);
 				if(IsValidClient3(client)){
-					ShouldNotHome[entity][client] = true;
+					SetShouldNotHome(entity, client);
 					BleedBuildup[client] += 4.0;
 					checkBleed(client, owner, _, projectileDamage[entity]*3.0);
 				}
@@ -383,10 +385,6 @@ public Action:OnCollisionSentryBolt(entity, client)
 }
 public Action:OnCollisionBossArrow(entity, client)
 {
-	char strName[32];
-	GetEntityClassname(client, strName, 32)
-	char strName1[32];
-	GetEntityClassname(entity, strName1, 32)
 	if(IsValidForDamage(client))
 	{
 		if(HasEntProp(entity, Prop_Send, "m_hOwnerEntity"))
@@ -430,7 +428,7 @@ public Action:OnCollisionArrow(entity, client)
 			RemoveEntity(entity);
 		}
 	}
-	if(StrContains(strName,"trigger_",false) || StrEqual(strName,strName1,false))
+	if(StrContains(strName,"trigger_",false) != -1 || StrEqual(strName,strName1,false))
 	{	
 		if(StrEqual(strName,strName1,false))
 		{
@@ -543,7 +541,7 @@ public Action:OnCollisionBoomerang(entity, client)
 		AddVectors(origin, vBuffer, origin);
 		TeleportEntity(entity, origin,NULL_VECTOR,NULL_VECTOR);
 		if(IsValidClient3(client))
-			ShouldNotHome[entity][client] = true;
+			SetShouldNotHome(entity, client);
 
 		delayedResetVelocity(entity, ProjVelocity);
 	}
@@ -592,8 +590,8 @@ public Action:OnCollisionPiercingRocket(entity, client)
 					EntityExplosion(owner, 90.0, 200.0, origin, 0, true, entity, _, damageType, CWeapon,_,_,_,_,_, true, true);
 				}
 				if(IsValidClient3(client))
-					ShouldNotHome[entity][client] = true;
-				action = Plugin_Stop;
+					SetShouldNotHome(entity, client);
+				return Plugin_Stop;
 			}
 		}
 	}
@@ -619,6 +617,7 @@ public Action StartTouchThrownSentryDeploy(entity, other){
 	return Plugin_Continue;
 }
 public Action TouchThrownSentryDeploy(entity, other){
+	SDKUnhook(entity, SDKHook_Touch, TouchThrownSentryDeploy);
 	if(!IsValidEntity(entity)) return Plugin_Continue;
 	int building = EntRefToEntIndex(jarateWeapon[entity]);
 	if(!IsValidEntity(building)) return Plugin_Continue;
@@ -670,6 +669,7 @@ public Action:OnStartTouchJars(entity, other)
 }
 public Action:OnTouchExplodeJar(entity, other)
 {
+	SDKUnhook(entity, SDKHook_Touch, OnTouchExplodeJar);
 	float clientvec[3], Radius=250.0;
 	int mode=jarateType[entity];
 	GetEntPropVector(entity, Prop_Send, "m_vecOrigin", clientvec);
@@ -677,6 +677,8 @@ public Action:OnTouchExplodeJar(entity, other)
 	if(!IsValidClient3(owner))
 		return Plugin_Continue;
 	
+	int ownerTeam = GetClientTeam(owner);
+	float now = GetGameTime();
 	int CWeapon = EntRefToEntIndex(jarateWeapon[entity]);
 	if(IsValidWeapon(CWeapon))
 	{
@@ -690,7 +692,10 @@ public Action:OnTouchExplodeJar(entity, other)
 		}
 		float damageBoost = TF2_GetDamageModifiers(owner, CWeapon);
 		float jarMult = TF2Attrib_HookValueFloat(1.0, "jar_damage_mult", CWeapon);
-		if(entityMaelstromChargeCount[entity] > 0){
+		bool hasMaelstrom = (entityMaelstromChargeCount[entity] > 0);
+		float LightningDamage = 0.0;
+		float maelstromRadiusSq = 0.0;
+		if(hasMaelstrom){
 			Radius *= 1.35;
 			float startpos[3];
 			startpos[0] = clientvec[0];
@@ -712,114 +717,105 @@ public Action:OnTouchExplodeJar(entity, other)
 			
 			EmitSoundToAll(SOUND_THUNDER, entity, _, SNDLEVEL_NORMAL, _, 1.0, _,_,clientvec);
 			
-			float LightningDamage = 70.0 * damageBoost * entityMaelstromChargeCount[entity];
-			float squaredRadius = Radius*Radius*(1+0.01*entityMaelstromChargeCount[entity])*(1+0.01*entityMaelstromChargeCount[entity]);
-
-			int i = -1;
-			while ((i = FindEntityByClassname(i, "*")) != -1)
-			{
-				if(IsValidForDamage(i) && IsOnDifferentTeams(owner,i))
-				{
-					float VictimPos[3];
-					GetEntPropVector(i, Prop_Data, "m_vecOrigin", VictimPos);
-					VictimPos[2] += 30.0;
-					if(GetVectorDistance(clientvec,VictimPos,true) <= squaredRadius)
-						if(IsPointVisible(clientvec,VictimPos)){
-							SDKHooks_TakeDamage(i,entity,owner, LightningDamage, DMG_IGNOREHOOK, CWeapon,_,_,false);
-						}
-				}
-			}
-
+			LightningDamage = 70.0 * damageBoost * entityMaelstromChargeCount[entity];
+			float mult = 1.0 + 0.01 * entityMaelstromChargeCount[entity];
+			maelstromRadiusSq = Radius * Radius * mult * mult;
 			entityMaelstromChargeCount[entity] = 0;
 		}
 
-		int i = -1;
-		while ((i = FindEntityByClassname(i, "*")) != -1)
+		float radiusSq = Radius * Radius;
+		float maxCheckSq = (hasMaelstrom && maelstromRadiusSq > radiusSq) ? maelstromRadiusSq : radiusSq;
+		float jarDamage = 30.0 * damageBoost * jarMult;
+
+		// Hoist all weapon attributes once before the client loop
+		float jarArmorBrokenBuff = TF2Attrib_HookValueFloat(0.0, "jar_applies_armor_decay", CWeapon);
+		float jarCorrosive = TF2Attrib_HookValueFloat(0.0, "jar_debuff_corrosion", CWeapon);
+		float jarCorrosiveDPS = (jarCorrosive > 0.0) ? (TF2_GetDPSModifiers(owner, CWeapon) * jarCorrosive / 10.0) : 0.0;
+		float jarAfterburnImmunity = TF2Attrib_HookValueFloat(0.0, "jar_buff_afterburn_immunity", CWeapon);
+		float jarBuffHaste = TF2Attrib_HookValueFloat(0.0, "jar_buff_haste", CWeapon);
+		float jarBuffDefense = TF2Attrib_HookValueFloat(0.0, "jar_buff_defense", CWeapon);
+		float jarArmorPierceBuff = TF2Attrib_HookValueFloat(0.0, "jar_gives_armor_penetration", CWeapon);
+
+		for(int i = 1; i <= MaxClients; ++i)
 		{
-			if(IsValidForDamage(i))
+			if(!IsClientInGame(i) || !IsPlayerAlive(i) || IsClientObserver(i))
+				continue;
+
+			float VictimPos[3];
+			GetEntPropVector(i, Prop_Data, "m_vecOrigin", VictimPos);
+			VictimPos[2] += 30.0;
+			float distSq = GetVectorDistance(clientvec, VictimPos, true);
+			if(distSq > maxCheckSq)
+				continue;
+
+			if(!IsPointVisible(clientvec, VictimPos))
+				continue;
+
+			bool isEnemy = (GetClientTeam(i) != ownerTeam);
+			if(hasMaelstrom && isEnemy && distSq <= maelstromRadiusSq)
 			{
-				float VictimPos[3];
-				GetEntPropVector(i, Prop_Data, "m_vecOrigin", VictimPos);
-				VictimPos[2] += 30.0;
+				SDKHooks_TakeDamage(i, entity, owner, LightningDamage, DMG_IGNOREHOOK, CWeapon, _, _, false);
+				if(!IsPlayerAlive(i))
+					continue;
+			}
+			if(distSq > radiusSq)
+				continue;
 
-				if(GetVectorDistance(clientvec, VictimPos, false) <= Radius)
+			if(isEnemy)
+			{
+				switch(mode)
 				{
-					if(IsPointVisible(clientvec,VictimPos))
+					case 0:
 					{
-						bool isPlayer = IsValidClient3(i);
-						if(IsOnDifferentTeams(owner,i))
-						{
-							switch(mode)
-							{
-								case 0:
-								{
-									SDKHooks_TakeDamage(i,entity,owner,30.0*damageBoost*jarMult,DMG_BULLET|DMG_IGNOREHOOK,CWeapon,_,_,false);
-									if(isPlayer){
-										miniCritStatusVictim[i] = GetGameTime()+8.0;
-										Buff jarateDebuff;
-										jarateDebuff.init("Jarated", "", Buff_Jarated, RoundToNearest(damageBoost), owner, 8.0, damageBoost);
-										insertBuff(i, jarateDebuff);
-									}
-								}
-								case 1:
-								{
-									if(isPlayer)
-										TF2_AddCondition(i,TFCond_Milked,0.01);
-										
-									SDKHooks_TakeDamage(i,entity,owner,30.0*damageBoost*jarMult,DMG_BULLET|DMG_IGNOREHOOK,CWeapon,_,_,false);
-								}
-							}//corrosiveDOT
-							if(isPlayer)
-							{
-								float jarArmorBrokenBuff = TF2Attrib_HookValueFloat(0.0, "jar_applies_armor_decay", CWeapon);
-								if(jarArmorBrokenBuff > 0.0)
-								{
-									Buff pierceBuff;
-									pierceBuff.init("Broken Armor", "", Buff_BrokenArmor, RoundFloat(jarArmorBrokenBuff), owner, 6.0, jarArmorBrokenBuff);
-									insertBuff(i, pierceBuff);
-								}
-								float jarCorrosive = TF2Attrib_HookValueFloat(0.0, "jar_debuff_corrosion", CWeapon);
-								if(jarCorrosive > 0.0)
-								{
-									corrosiveDOT[i][owner][0] = TF2_GetDPSModifiers(owner,CWeapon)*jarCorrosive/10.0;
-									corrosiveDOT[i][owner][1] = GetGameTime()+5.0;
-								}
-							}
-						}
-						else
-						{
-							if(!isPlayer)
-								continue;
-								
-							float jarAfterburnImmunity = TF2Attrib_HookValueFloat(0.0, "jar_buff_afterburn_immunity", CWeapon);
-							if(jarAfterburnImmunity > 0)
-								TF2_AddCondition(i,TFCond_AfterburnImmune,jarAfterburnImmunity);
-
-							float jarBuffHaste = TF2Attrib_HookValueFloat(0.0, "jar_buff_haste", CWeapon);
-							if(jarBuffHaste > 0.0)
-							{
-								Buff hasteBuff;
-								hasteBuff.init("Minor Haste", "", Buff_Haste, 1, owner, jarBuffHaste);
-								hasteBuff.additiveAttackSpeedMult = 0.34;
-								insertBuff(i, hasteBuff);
-							}
-
-							float jarBuffDefense = TF2Attrib_HookValueFloat(0.0, "jar_buff_defense", CWeapon);
-							if(jarBuffDefense > 0.0)
-								giveDefenseBuff(i,jarBuffDefense);
-
-							float jarArmorPierceBuff = TF2Attrib_HookValueFloat(0.0, "jar_gives_armor_penetration", CWeapon);
-							if(jarArmorPierceBuff > 0.0)
-							{
-								Buff pierceBuff;
-								pierceBuff.init("Armor Piercing Boost", "", Buff_PiercingBuff, 1, owner, 6.0, jarArmorPierceBuff);
-								insertBuff(i, pierceBuff);
-							}
-							
-							TF2_RemoveCondition(i, TFCond_OnFire);
-						}
+						SDKHooks_TakeDamage(i, entity, owner, jarDamage, DMG_BULLET|DMG_IGNOREHOOK, CWeapon, _, _, false);
+						miniCritStatusVictim[i] = now + 8.0;
+						Buff jarateDebuff;
+						jarateDebuff.init("Jarated", "", Buff_Jarated, RoundToNearest(damageBoost), owner, 8.0, damageBoost);
+						insertBuff(i, jarateDebuff);
+					}
+					case 1:
+					{
+						TF2_AddCondition(i, TFCond_Milked, 0.01);
+						SDKHooks_TakeDamage(i, entity, owner, jarDamage, DMG_BULLET|DMG_IGNOREHOOK, CWeapon, _, _, false);
 					}
 				}
+				if(jarArmorBrokenBuff > 0.0)
+				{
+					Buff pierceBuff;
+					pierceBuff.init("Broken Armor", "", Buff_BrokenArmor, RoundFloat(jarArmorBrokenBuff), owner, 6.0, jarArmorBrokenBuff);
+					insertBuff(i, pierceBuff);
+				}
+				if(jarCorrosive > 0.0)
+				{
+					corrosiveDOT[i][owner][0] = jarCorrosiveDPS;
+					corrosiveDOT[i][owner][1] = now + 5.0;
+					g_HasCorrosiveDOT[i] = true;
+				}
+			}
+			else
+			{
+				if(jarAfterburnImmunity > 0.0)
+					TF2_AddCondition(i, TFCond_AfterburnImmune, jarAfterburnImmunity);
+
+				if(jarBuffHaste > 0.0)
+				{
+					Buff hasteBuff;
+					hasteBuff.init("Minor Haste", "", Buff_Haste, 1, owner, jarBuffHaste);
+					hasteBuff.additiveAttackSpeedMult = 0.34;
+					insertBuff(i, hasteBuff);
+				}
+
+				if(jarBuffDefense > 0.0)
+					giveDefenseBuff(i, jarBuffDefense);
+
+				if(jarArmorPierceBuff > 0.0)
+				{
+					Buff pierceBuff;
+					pierceBuff.init("Armor Piercing Boost", "", Buff_PiercingBuff, 1, owner, 6.0, jarArmorPierceBuff);
+					insertBuff(i, pierceBuff);
+				}
+				
+				TF2_RemoveCondition(i, TFCond_OnFire);
 			}
 		}
 
@@ -827,46 +823,44 @@ public Action:OnTouchExplodeJar(entity, other)
 		bool cannotFragment = TF2Attrib_HookValueInt(0, "jar_cannot_fragment", CWeapon) != 0;
 		if(fragCount > 0 && !cannotFragment){
 			bool isUniform = TF2Attrib_HookValueFloat(0.0, "explosive_fragment_is_uniform", CWeapon) != 0;
+			int fragCountInt = RoundToNearest(fragCount);
+			float velocity = 1500.0 * TF2Attrib_HookValueFloat(1.0, "frag_velocity_mult", CWeapon);
 			float fAngles[3];
 			if(isUniform){
 				fAngles[0] = -30.0;
 			}
-			for(i = 0;i<RoundToNearest(fragCount);++i)
+			for(int i = 0; i < fragCountInt; ++i)
 			{
 				int iEntity = CreateEntityByName("tf_projectile_syringe");
 				if (!IsValidEdict(iEntity)) 
 					continue;
 
-				int iTeam = GetClientTeam(owner);
-				float fOrigin[3],vBuffer[3],fVelocity[3],fwd[3];
+				float fOrigin[3], fVelocity[3], fwd[3];
 				SetEntPropEnt(iEntity, Prop_Send, "m_hOwnerEntity", owner);
-				SetEntProp(iEntity, Prop_Send, "m_iTeamNum", iTeam);
+				SetEntProp(iEntity, Prop_Send, "m_iTeamNum", ownerTeam);
 				fOrigin = clientvec;
 				if(isUniform){
-					fAngles[1] += 360.0/RoundToNearest(fragCount);
+					fAngles[1] += 360.0 / fragCountInt;
 				}
 				else{
-					fAngles[0] = GetRandomFloat(0.0,-60.0);
-					fAngles[1] = GetRandomFloat(-179.0,179.0);
+					fAngles[0] = GetRandomFloat(0.0, -60.0);
+					fAngles[1] = GetRandomFloat(-179.0, 179.0);
 				}
 
-				GetAngleVectors(fAngles,fwd, NULL_VECTOR, NULL_VECTOR);
-				ScaleVector(fwd, 30.0);
-				
-				AddVectors(fOrigin, fwd, fOrigin);
-				GetAngleVectors(fAngles, vBuffer, NULL_VECTOR, NULL_VECTOR);
-				
-				float velocity = 1500.0*TF2Attrib_HookValueFloat(1.0, "frag_velocity_mult", CWeapon);
-				fVelocity[0] = vBuffer[0]*velocity;
-				fVelocity[1] = vBuffer[1]*velocity;
-				fVelocity[2] = vBuffer[2]*velocity;
+				GetAngleVectors(fAngles, fwd, NULL_VECTOR, NULL_VECTOR);
+				fOrigin[0] += fwd[0] * 30.0;
+				fOrigin[1] += fwd[1] * 30.0;
+				fOrigin[2] += fwd[2] * 30.0;
+				fVelocity[0] = fwd[0] * velocity;
+				fVelocity[1] = fwd[1] * velocity;
+				fVelocity[2] = fwd[2] * velocity;
 				
 				TeleportEntity(iEntity, fOrigin, fAngles, fVelocity);
 				DispatchSpawn(iEntity);
 				setProjGravity(iEntity, 9.0);
 				SDKHook(iEntity, SDKHook_Touch, OnCollisionExplosiveFrag);
 				jarateWeapon[iEntity] = EntIndexToEntRef(CWeapon);
-				CreateTimer(1.0,SelfDestruct,EntIndexToEntRef(iEntity));
+				CreateTimer(1.0, SelfDestruct, EntIndexToEntRef(iEntity), TIMER_FLAG_NO_MAPCHANGE);
 				SetEntProp(iEntity, Prop_Send, "m_usSolidFlags", 0x0008);
 				SetEntProp(iEntity, Prop_Data, "m_nSolidType", 6);
 				SetEntProp(iEntity, Prop_Send, "m_CollisionGroup", 13);
@@ -882,7 +876,6 @@ public Action:OnTouchExplodeJar(entity, other)
 		case 5:{CreateParticleEx(entity, "gas_can_impact_red");}
 	}
 	EmitSoundToAll(SOUND_JAR_EXPLOSION, entity, -1, 80, 0, 0.8);
-	SDKUnhook(entity, SDKHook_Touch, OnTouchExplodeJar);
 	jarateType[entity] = -1;
 	RemoveEntity(entity);
 	return Plugin_Handled;
@@ -1051,6 +1044,7 @@ public Action:OnTouchDrag(entity, other)
 }
 public Action OnTouch(entity, other)
 {
+	SDKUnhook(entity, SDKHook_Touch, OnTouch);
 	float vOrigin[3];
 	GetEntPropVector(entity, Prop_Data, "m_vecOrigin", vOrigin);
 	
@@ -1099,7 +1093,6 @@ public Action OnTouch(entity, other)
 	}
 
 	g_nBounces[entity]++;
-	SDKUnhook(entity, SDKHook_Touch, OnTouch);
 	return Plugin_Handled;
 }
 public Action OnSmokeStartTouch(entity, other){
@@ -1124,18 +1117,19 @@ public Action:OnStartTouchEtherealKnife(entity, other)
 }
 public Action:OnCollisionEtherealKnife(entity, client)
 {
+	SDKUnhook(entity, SDKHook_Touch, OnCollisionEtherealKnife);
 	int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
 	if(!IsValidClient3(owner) || client == 0)
 		return Plugin_Continue;
 		
-	if(IsOnDifferentTeams(owner,client) && !hasHit[client][projectileAttackCounter[entity] % 30])
+	if(IsOnDifferentTeams(owner,client) && g_LastHitAttackCounter[client] != projectileAttackCounter[entity])
 	{
 		int CWeapon = GetEntPropEnt(owner, Prop_Send, "m_hActiveWeapon");
 		if(IsValidEdict(CWeapon))
 		{
 			int damageType = GetEntProp(entity, Prop_Send, "m_bCritical") ? DMG_CLUB|DMG_CRIT : DMG_CLUB;
 			SDKHooks_TakeDamage(client, entity, owner, 45.0, damageType, CWeapon, _,_,false);
-			hasHit[client][projectileAttackCounter[entity] % 30] = true;
+			g_LastHitAttackCounter[client] = projectileAttackCounter[entity];
 		}
 	}
 	float origin[3], ProjAngle[3], vBuffer[3];
@@ -1209,8 +1203,8 @@ public Action:OnCollisionPiercingArrow(entity, client)
 					SDKHooks_TakeDamage(client, entity, owner, projectileDamage[entity], damageType, CWeapon, _, _, false);
 				}
 				if(IsValidClient3(client))
-					ShouldNotHome[entity][client] = true;
-				action = Plugin_Stop;
+					SetShouldNotHome(entity, client);
+				return Plugin_Stop;
 			}
 		}
 	}

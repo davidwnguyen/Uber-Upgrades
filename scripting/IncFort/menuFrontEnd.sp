@@ -85,7 +85,7 @@ Action:Menu_UpgradeChoice(client, subcat_choice, cat_choice, char[] TitleStr, in
 			if (slot == 1)
 				up_cost = RoundToCeil(up_cost*SecondaryCostReduction);
 
-			tmp_ref_idx = upgrades_ref_to_idx[client][slot][tmp_up_idx];
+			tmp_ref_idx = GetUpgradeRefIdx(client, slot, tmp_up_idx);
 			m_val = upgrades[tmp_up_idx].m_val - upgrades[tmp_up_idx].i_val;
 			if (tmp_ref_idx != 20000)
 			{
@@ -360,7 +360,7 @@ public Action Menu_SpecialUpgradeChoice(client, cat_choice, char[] TitleStr, sel
 		for (j = 0; j < tweaks[tmp_spe_up_idx].nb_att; ++j)
 		{
 			tmp_up_idx = tweaks[tmp_spe_up_idx].att_idx[j]
-			tmp_ref_idx = upgrades_ref_to_idx[client][slot][tmp_up_idx]
+			tmp_ref_idx = GetUpgradeRefIdx(client, slot, tmp_up_idx)
 			if (tmp_ref_idx != 20000)
 			{	
 				tmp_val = currentupgrades_val[client][slot][tmp_ref_idx] - upgrades[tmp_up_idx].i_val

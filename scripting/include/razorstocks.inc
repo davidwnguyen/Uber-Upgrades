@@ -41,8 +41,57 @@ Yeah.
 #define PROJ_NOGRAVITY (1 << 6) // Determines whether or not a projectile automatically has homing properties.
 #define PROJ_PARENTING (1 << 7) // Determines whether or not a projectile can be parented by other projectiles.
 
-bool ShouldNotHome[MAXENTITIES][MAXPLAYERS+1];
-bool ShouldNotHit[MAXENTITIES][MAXENTITIES];
+int g_ShouldNotHomeMask[MAXENTITIES][4];
+bool g_HasShouldNotHome[MAXENTITIES];
+int g_ShouldNotHitMask[MAXENTITIES][4];
+bool g_HasShouldNotHit[MAXENTITIES];
+
+stock bool IsShouldNotHome(int entity, int client)
+{
+	if (entity < 0 || entity >= MAXENTITIES || client < 0 || client >= 128 || !g_HasShouldNotHome[entity])
+		return false;
+	return (g_ShouldNotHomeMask[entity][client >> 5] & (1 << (client & 31))) != 0;
+}
+stock void SetShouldNotHome(int entity, int client)
+{
+	if (entity < 0 || entity >= MAXENTITIES || client < 0 || client >= 128)
+		return;
+	g_ShouldNotHomeMask[entity][client >> 5] |= (1 << (client & 31));
+	g_HasShouldNotHome[entity] = true;
+}
+stock void ClearShouldNotHome(int entity)
+{
+	if (entity < 0 || entity >= MAXENTITIES || !g_HasShouldNotHome[entity])
+		return;
+	g_ShouldNotHomeMask[entity][0] = 0;
+	g_ShouldNotHomeMask[entity][1] = 0;
+	g_ShouldNotHomeMask[entity][2] = 0;
+	g_ShouldNotHomeMask[entity][3] = 0;
+	g_HasShouldNotHome[entity] = false;
+}
+stock bool IsShouldNotHit(int entity, int target)
+{
+	if (entity < 0 || entity >= MAXENTITIES || target < 0 || target >= 128 || !g_HasShouldNotHit[entity])
+		return false;
+	return (g_ShouldNotHitMask[entity][target >> 5] & (1 << (target & 31))) != 0;
+}
+stock void SetShouldNotHit(int entity, int target)
+{
+	if (entity < 0 || entity >= MAXENTITIES || target < 0 || target >= 128)
+		return;
+	g_ShouldNotHitMask[entity][target >> 5] |= (1 << (target & 31));
+	g_HasShouldNotHit[entity] = true;
+}
+stock void ClearShouldNotHit(int entity)
+{
+	if (entity < 0 || entity >= MAXENTITIES || !g_HasShouldNotHit[entity])
+		return;
+	g_ShouldNotHitMask[entity][0] = 0;
+	g_ShouldNotHitMask[entity][1] = 0;
+	g_ShouldNotHitMask[entity][2] = 0;
+	g_ShouldNotHitMask[entity][3] = 0;
+	g_HasShouldNotHit[entity] = false;
+}
 
 stock bool IsValidClient(client)
 {
@@ -60,11 +109,11 @@ stock bool IsValidClient3(client)
 }
 stock bool IsValidForDamage(entity)
 {
-    if (!IsValidEdict(entity)) return false; 
-	if(IsValidClient3(entity) && (!IsPlayerAlive(entity) || IsClientObserver(entity))) return false;	
-	if(HasEntProp(entity, Prop_Data, "m_hActiveWeapon")) return true;
-	if(GetEntProp(entity, Prop_Data, "m_takedamage") == 0) return false;
-    return false; 
+	if (entity > 0 && entity <= MaxClients)
+		return IsClientInGame(entity) && IsPlayerAlive(entity) && !IsClientObserver(entity);
+	if (!IsValidEdict(entity)) return false;
+	if (HasEntProp(entity, Prop_Data, "m_hActiveWeapon")) return true;
+	return false;
 }
 stock int IntAbs(int val)
 {
@@ -72,6 +121,14 @@ stock int IntAbs(int val)
 } 
 stock bool IsOnDifferentTeams(entity1,entity2)
 {
+	if (entity1 > 0 && entity1 <= MaxClients && entity2 > 0 && entity2 <= MaxClients && IsClientInGame(entity1) && IsClientInGame(entity2))
+	{
+		int t1 = GetClientTeam(entity1);
+		int t2 = GetClientTeam(entity2);
+		if (t2 != 2 && t2 != 3)
+			return !IsClientObserver(entity2);
+		return t1 != t2;
+	}
 	int iTeam = -10;
 	if(HasEntProp(entity1, Prop_Send, "m_iTeamNum"))
 	{
@@ -334,7 +391,7 @@ stock void RequestFramePawn(Function func, any[] variables, int size)
 	}
 	RequestFrame(DoThink, thinkpack);
 }
-void DoThink(DataPack pack)
+stock void DoThink(DataPack pack)
 {
 	pack.Reset();
 	Function fn = pack.ReadFunction();
@@ -347,6 +404,7 @@ void DoThink(DataPack pack)
 	}
 
 	Call_Finish();
+	delete pack;
 }
 stock void AddUbercharge(int weapon, float add){
 	float uber = GetEntPropFloat(weapon, Prop_Send, "m_flChargeLevel");
@@ -373,27 +431,27 @@ stock int GetClosestTarget(entity, owner, bool isFriendly = false, float &Target
 	float EntityPosition[3], TargetPosition[3], OwnerPosition[3];
 	GetEntPropVector(entity, Prop_Data, "m_vecOrigin", EntityPosition);
 	GetClientEyePosition(owner, OwnerPosition);
+	int ownerTeam = GetClientTeam(owner);
 	for(int i = 1; i <= MaxClients; ++i) 
 	{
 		if(!IsClientInGame(i) || !IsPlayerAlive(i))
 			continue;
-		if(ShouldNotHome[entity][i])
+		if(IsShouldNotHome(entity, i))
 			continue;
-		if((GetClientTeam(owner) == GetClientTeam(i)) != isFriendly)
-			continue;
-		if(!IsValidForHoming(i, owner, entity)) 
+		if((ownerTeam == GetClientTeam(i)) != isFriendly)
 			continue;
 
 		GetClientAbsOrigin(i, TargetPosition);
+		float distance = GetVectorDistance(EntityPosition, TargetPosition, true);
+		if(distance >= TargetDistance)
+			continue;
+		if(!IsValidForHoming(i, owner, entity)) 
+			continue;
 		if(!IsPointVisible(OwnerPosition, TargetPosition))
 			continue;
 
-		float distance = GetVectorDistance(EntityPosition, TargetPosition, true);
-		if(distance < TargetDistance)
-		{
-			ClosestTarget = i;
-			TargetDistance = distance;
-		}
+		ClosestTarget = i;
+		TargetDistance = distance;
 	}
 	return ClosestTarget;
 }
@@ -449,16 +507,19 @@ stock CreateSmoke(float location[3],float time,int red,int green, int blue,char[
 		DispatchSpawn(SmokeEnt);
 		AcceptEntityInput(SmokeEnt, "TurnOn");
 
-		CreateTimer(timeTaken, Timer_KillSmoke, SmokeEnt);
+		int smokeRef = EntIndexToEntRef(SmokeEnt);
+		CreateTimer(timeTaken, Timer_KillSmoke, smokeRef, TIMER_FLAG_NO_MAPCHANGE);
 		
 		//Start timer to remove smoke
-		CreateTimer(timeTaken+5.0, Timer_StopSmoke, SmokeEnt)
+		CreateTimer(timeTaken+5.0, Timer_StopSmoke, smokeRef, TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
 
 stock Action Timer_KillSmoke(Handle timer, any SmokeEnt)
 {	
-	StopSmokeEnt(SmokeEnt);
+	int target = EntRefToEntIndex(SmokeEnt);
+	if (target != INVALID_ENT_REFERENCE)
+		StopSmokeEnt(target);
 	return Plugin_Stop;
 }
 
@@ -472,7 +533,9 @@ StopSmokeEnt(target)
 
 stock Action Timer_StopSmoke(Handle timer, any SmokeEnt)
 {
-	RemoveSmokeEnt(SmokeEnt);
+	int target = EntRefToEntIndex(SmokeEnt);
+	if (target != INVALID_ENT_REFERENCE)
+		RemoveSmokeEnt(target);
 	return Plugin_Stop;
 }
 
@@ -490,9 +553,9 @@ public bool TraceFilterIgnoreSelf( entity, contentsMask, any:hiok )
 }
 stock bool IsValidForHoming(client, owner, entity)
 {
-	int team = GetEntProp( entity, Prop_Send, "m_iTeamNum" ); 
-	if (IsPlayerAlive(client) && client != owner)
+	if (client != owner && IsPlayerAlive(client))
 	{
+		int team = GetEntProp( entity, Prop_Send, "m_iTeamNum" ); 
 		if ( !TF2_IsPlayerInCondition( client, TFCond_Cloaked ) && !TF2_IsPlayerInCondition( client, TFCond_Ubercharged)
 		&& !TF2_IsPlayerInCondition( client, TFCond_UberchargedHidden ) && !TF2_IsPlayerInCondition( client, TFCond_Bonked ) 
 		&& !TF2_IsPlayerInCondition( client, TFCond_Stealthed ) && !TF2_IsPlayerInCondition( client, TFCond_HalloweenGhostMode )
@@ -918,8 +981,7 @@ stock ShowHealthGain(iPatient, iHealth, iHealer = -1)
 }
 stock TF2_GetMaxHealth(client)
 {
-    int maxhealth = GetEntProp(GetPlayerResourceEntity(), Prop_Send, "m_iMaxHealth", _, client);
-    return ((maxhealth == -1 || maxhealth == 80896) ? GetEntProp(client, Prop_Data, "m_iMaxHealth") : maxhealth);
+	return TF2Util_GetEntityMaxHealth(client);
 }
 //==== [ OTHERS ] ==================================================
 stock AnglesToVelocity( float fAngle[3], float fVelocity[3], float fSpeed = 1.0 )
@@ -1331,30 +1393,41 @@ stock GetClipAmmo( client, slot )
 }
 stock SetLoadedAmmo( client, slot, ammo = -1, ammo2 = -1 )
 {
-    if ( IsValidClient3( client ) )
-    {
-        int weapon = GetPlayerWeaponSlot( client, slot ); 
-        if( IsValidEdict( weapon ) )
-        {
-            if ( ammo >= 0 ) SetEntData( client, FindSendPropInfo( "CTFPlayer", "m_iAmmo" )+4, ammo ); 
-            if ( ammo >= 0 ) SetEntData( client, FindSendPropInfo( "CTFPlayer", "m_iAmmo" )+8, ammo ); 
-            if ( ammo2 >= 0 ) SetEntData( weapon, FindSendPropInfo( "CBaseCombatWeapon", "m_iClip1" ), ammo2, 4 ); 
-        }
-    }
+	static int s_iAmmoOffset = -1;
+	static int s_iClip1Offset = -1;
+	if ( IsValidClient3( client ) )
+	{
+		int weapon = GetPlayerWeaponSlot( client, slot ); 
+		if( IsValidEdict( weapon ) )
+		{
+			if ( ammo >= 0 )
+			{
+				if ( s_iAmmoOffset == -1 ) s_iAmmoOffset = FindSendPropInfo( "CTFPlayer", "m_iAmmo" );
+				SetEntData( client, s_iAmmoOffset + 4, ammo ); 
+				SetEntData( client, s_iAmmoOffset + 8, ammo ); 
+			}
+			if ( ammo2 >= 0 )
+			{
+				if ( s_iClip1Offset == -1 ) s_iClip1Offset = FindSendPropInfo( "CBaseCombatWeapon", "m_iClip1" );
+				SetEntData( weapon, s_iClip1Offset, ammo2, 4 ); 
+			}
+		}
+	}
 }
 stock GetLoadedAmmo( client, slot )
 {
-    if ( IsValidClient3( client ) )
-    {
-        int weapon = GetPlayerWeaponSlot( client, slot ); 
-        if ( IsValidEdict( weapon ) )
-        {
-            int iOffset = GetEntProp( weapon, Prop_Send, "m_iPrimaryAmmoType", 1 )*4; 
-            int iAmmoTable = FindSendPropInfo( "CTFPlayer", "m_iAmmo" ); 
-            return GetEntData( client, iAmmoTable+iOffset ); 
-        }
-    }
-    return 0; 
+	static int s_iAmmoOffset = -1;
+	if ( IsValidClient3( client ) )
+	{
+		int weapon = GetPlayerWeaponSlot( client, slot ); 
+		if ( IsValidEdict( weapon ) )
+		{
+			if ( s_iAmmoOffset == -1 ) s_iAmmoOffset = FindSendPropInfo( "CTFPlayer", "m_iAmmo" );
+			int iOffset = GetEntProp( weapon, Prop_Send, "m_iPrimaryAmmoType", 1 )*4; 
+			return GetEntData( client, s_iAmmoOffset + iOffset ); 
+		}
+	}
+	return 0; 
 }
 stock void SendItemInfo(int client, const char[] text)
 {
@@ -1468,11 +1541,12 @@ stock Action Timer_KillTEParticle(Handle timer, any entity)
 }
 stock SetAmmo_Weapon(weapon, newAmmo)
 {
+	static int s_iAmmoOffset = -1;
 	int owner = GetEntPropEnt(weapon, Prop_Send, "m_hOwnerEntity");
 	if (owner == -1) return;
+	if (s_iAmmoOffset == -1) s_iAmmoOffset = FindSendPropInfo("CTFPlayer", "m_iAmmo");
 	int iOffset = GetEntProp(weapon, Prop_Send, "m_iPrimaryAmmoType", 1)*4;
-	int iAmmoTable = FindSendPropInfo("CTFPlayer", "m_iAmmo");
-	SetEntData(owner, iAmmoTable+iOffset, newAmmo, 4, true);
+	SetEntData(owner, s_iAmmoOffset+iOffset, newAmmo, 4, true);
 }
 
 stock bool IsStringBlank(const char[] input)

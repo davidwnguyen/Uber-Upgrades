@@ -1,16 +1,93 @@
-void removeRecoup(int client){
-	RecoupStack empty;
-	for(int i = 0;i < MAX_RECOUP_STACKS; i++){
-		playerRecoup[client][i] = empty;
+void TrackHomingEntity(int entity)
+{
+	if (entity > 0 && entity < MAXENTITIES && !(g_TrackedMask[entity] & TRACK_HOMING) && g_HomingEntities != null)
+	{
+		g_TrackedMask[entity] |= TRACK_HOMING;
+		g_HomingEntities.Push(EntIndexToEntRef(entity));
 	}
 }
+void TrackSentryEntity(int entity)
+{
+	if (entity > 0 && entity < MAXENTITIES)
+	{
+		isEntitySentry[entity] = true;
+		if (!(g_TrackedMask[entity] & TRACK_SENTRY) && g_SentryEntities != null)
+		{
+			g_TrackedMask[entity] |= TRACK_SENTRY;
+			g_SentryEntities.Push(EntIndexToEntRef(entity));
+		}
+	}
+}
+void TrackFireballEntity(int entity)
+{
+	if (entity > 0 && entity < MAXENTITIES)
+	{
+		isProjectileFireball[entity] = true;
+		if (!(g_TrackedMask[entity] & TRACK_FIREBALL) && g_FireballEntities != null)
+		{
+			g_TrackedMask[entity] |= TRACK_FIREBALL;
+			g_FireballEntities.Push(EntIndexToEntRef(entity));
+		}
+	}
+}
+void TrackAimlessEntity(int entity)
+{
+	if (entity > 0 && entity < MAXENTITIES)
+	{
+		isAimlessProjectile[entity] = true;
+		if (!(g_TrackedMask[entity] & TRACK_AIMLESS) && g_AimlessEntities != null)
+		{
+			g_TrackedMask[entity] |= TRACK_AIMLESS;
+			g_AimlessEntities.Push(EntIndexToEntRef(entity));
+		}
+	}
+}
+void TrackBoomerangEntity(int entity)
+{
+	if (entity > 0 && entity < MAXENTITIES)
+	{
+		isProjectileBoomerang[entity] = true;
+		if (!(g_TrackedMask[entity] & TRACK_BOOMERANG) && g_BoomerangEntities != null)
+		{
+			g_TrackedMask[entity] |= TRACK_BOOMERANG;
+			g_BoomerangEntities.Push(EntIndexToEntRef(entity));
+		}
+	}
+}
+
+stock int GetUpgradeRefIdx(int client, int slot, int upgradeChoice)
+{
+	int count = currentupgrades_number[client][slot];
+	for (int i = count - 1; i >= 0; --i)
+	{
+		if (currentupgrades_idx[client][slot][i] == upgradeChoice)
+			return i;
+	}
+	return 20000;
+}
+
+void removeRecoup(int client){
+	g_RecoupCount[client] = 0;
+	g_HasActiveRecoup[client] = false;
+}
 void insertRecoup(int client, RecoupStack newStack){
-	int replacementID = getNextRecoupStack(client);
-	playerRecoup[client][replacementID] = newStack;
+	int count = g_RecoupCount[client];
+	if (count < MAX_RECOUP_STACKS)
+	{
+		playerRecoup[client][count] = newStack;
+		g_RecoupCount[client] = count + 1;
+	}
+	else
+	{
+		int replacementID = getNextRecoupStack(client);
+		playerRecoup[client][replacementID] = newStack;
+	}
+	g_HasActiveRecoup[client] = true;
 }
 int getNextRecoupStack(int client){
+	float now = GetGameTime();
 	for(int i = 0; i < MAX_RECOUP_STACKS; ++i){
-		if(playerRecoup[client][i].expireTime < GetGameTime()){
+		if(playerRecoup[client][i].expireTime < now){
 			return i;
 		}
 	}
@@ -18,8 +95,23 @@ int getNextRecoupStack(int client){
 }
 
 void insertAfterburn(int client, AfterburnStack newStack){
-	int replacementID = getNextAfterburnStack(client);
-	playerAfterburn[client][replacementID] = newStack;
+	if (newStack.remainingTicks <= 0)
+		return;
+	int count = g_AfterburnCount[client];
+	if (count < MAX_AFTERBURN_STACKS)
+	{
+		playerAfterburn[client][count] = newStack;
+		g_AfterburnCount[client] = count + 1;
+		g_TotalAfterburnDPS[client] += newStack.damage;
+	}
+	else
+	{
+		int replacementID = getNextAfterburnStack(client);
+		if (playerAfterburn[client][replacementID].remainingTicks > 0)
+			g_TotalAfterburnDPS[client] -= playerAfterburn[client][replacementID].damage;
+		playerAfterburn[client][replacementID] = newStack;
+		g_TotalAfterburnDPS[client] += newStack.damage;
+	}
 }
 int getNextAfterburnStack(int client){
 	int lowest = 99999999;
@@ -28,23 +120,44 @@ int getNextAfterburnStack(int client){
 		if(playerAfterburn[client][i].remainingTicks < lowest){
 			lowest = playerAfterburn[client][i].remainingTicks;
 			id = i;
+			if(lowest <= 0)
+				return id;
 		}
 	}
 	return id;
 }
 void removeAfterburn(int client){
-	AfterburnStack empty;
-	for(int i = 0;i < MAX_AFTERBURN_STACKS; i++){
-		playerAfterburn[client][i] = empty;
-	}
+	g_AfterburnCount[client] = 0;
+	g_TotalAfterburnDPS[client] = 0.0;
 }
 
+
+void RefreshClientCombatCache(int client)
+{
+	g_ClientCache[client].strength = TF2Attrib_HookValueFloat(0.0, "strength_powerup", client);
+	g_ClientCache[client].resistance = TF2Attrib_HookValueFloat(0.0, "resistance_powerup", client);
+	g_ClientCache[client].vampire = TF2Attrib_HookValueFloat(0.0, "vampire_powerup", client);
+	g_ClientCache[client].regeneration = TF2Attrib_HookValueFloat(0.0, "regeneration_powerup", client);
+	g_ClientCache[client].precision = TF2Attrib_HookValueFloat(0.0, "precision_powerup", client);
+	g_ClientCache[client].agility = TF2Attrib_HookValueFloat(0.0, "agility_powerup", client);
+	g_ClientCache[client].knockout = TF2Attrib_HookValueFloat(0.0, "knockout_powerup", client);
+	g_ClientCache[client].king = TF2Attrib_HookValueFloat(0.0, "king_powerup", client);
+	g_ClientCache[client].plague = TF2Attrib_HookValueFloat(0.0, "plague_powerup", client);
+	g_ClientCache[client].supernova = TF2Attrib_HookValueFloat(0.0, "supernova_powerup", client);
+	g_ClientCache[client].inverter = TF2Attrib_HookValueFloat(0.0, "inverter_powerup", client);
+	g_ClientCache[client].revenge = TF2Attrib_HookValueFloat(0.0, "revenge_powerup", client);
+	g_ClientCache[client].juggernaut = TF2Attrib_HookValueFloat(0.0, "juggernaut_powerup", client);
+	g_ClientCache[client].bossType = TF2Attrib_HookValueFloat(0.0, "player_boss_type", client);
+	int activeWep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	g_ClientCache[client].guardianRedirect = IsValidWeapon(activeWep) ? TF2Attrib_HookValueFloat(0.0, "redirect_teammate_damage_taken", client) : 0.0;
+}
 
 float GetResistance(int client, bool includeReduction = false, float penetration = 0.0)
 {
 	float TotalResistance = TF2Attrib_HookValueFloat(0.0, "quadratic_damage_reduction", client);
-	if(hasBuffIndex(client, Buff_BrokenArmor)){
-		TotalResistance -= playerBuffs[client][getBuffInArray(client,Buff_BrokenArmor)].priority;
+	int brokenIdx = FindActiveBuff(client, Buff_BrokenArmor, GetGameTime());
+	if(brokenIdx != -1){
+		TotalResistance -= playerBuffs[client][brokenIdx].priority;
 	}
 	if(penetration > 0.0){
 		TotalResistance -= penetration;
@@ -66,14 +179,14 @@ float GetResistance(int client, bool includeReduction = false, float penetration
 		{
 			TotalResistance /= TF2Attrib_GetValue(dmgReduction);
 		}
+		int activeWep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
 		for(int i=0;i<=NB_SLOTS_UED;++i){
 			int id = TF2Util_GetPlayerLoadoutEntity(client, i);
 			if(!IsValidWeapon(id))
 				continue;
 			
-			if(GetAttribute(id, "provide on active", 0.0))
-				if(GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon") != id)
-					continue;
+			if(GetAttribute(id, "provide on active", 0.0) && activeWep != id)
+				continue;
 
 			dmgReduction = TF2Attrib_GetByName(id, "dmg taken increased");
 			if(dmgReduction != Address_Null)
@@ -82,27 +195,31 @@ float GetResistance(int client, bool includeReduction = false, float penetration
 		TotalResistance /= TF2Attrib_HookValueFloat(1.0, "dmg_incoming_mult", client);
 		TotalResistance *= TF2Attrib_HookValueFloat(1.0, "dmg_taken_divided", client);
 
-		int CWeapon = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
-		if(IsValidWeapon(CWeapon)){
-			TotalResistance /= TF2Attrib_HookValueFloat(1.0, "damage_taken_multiplier_when_active", CWeapon);
+		if(IsValidWeapon(activeWep)){
+			TotalResistance /= TF2Attrib_HookValueFloat(1.0, "damage_taken_multiplier_when_active", activeWep);
 		}
 
 		Address DodgeBody = TF2Attrib_GetByName(client, "SET BONUS: chance of hunger decrease");
 		if(DodgeBody != Address_Null)
 			TotalResistance /= 1-TF2Attrib_GetValue(DodgeBody);
 
-		float resPowerup = TF2Attrib_HookValueFloat(0.0, "resistance_powerup", client);
-		if(resPowerup == 1 || resPowerup == 3)
+		float resPowerup = g_ClientCache[client].resistance;
+		if(resPowerup == 1.0 || resPowerup == 3.0)
 			TotalResistance *= 2.0;
 		
-		if(TF2Attrib_HookValueFloat(0.0, "revenge_powerup", client) == 1 || TF2Attrib_HookValueFloat(0.0, "knockout_powerup", client) == 1 || TF2Attrib_HookValueFloat(0.0, "king_powerup", client) == 1 || TF2Attrib_HookValueFloat(0.0, "supernova_powerup", client) == 1 || TF2Attrib_HookValueFloat(0.0, "inverter_powerup", client) == 1)
+		float koPowerup = g_ClientCache[client].knockout;
+		float kingPowerup = g_ClientCache[client].king;
+		float invPowerup = g_ClientCache[client].inverter;
+		float vampPowerup = g_ClientCache[client].vampire;
+		float plaguePowerup = g_ClientCache[client].plague;
+
+		if(g_ClientCache[client].revenge == 1.0 || koPowerup == 1.0 || kingPowerup == 1.0 || g_ClientCache[client].supernova == 1.0 || invPowerup == 1.0)
 			TotalResistance *= 1.25;
 		
-		if(TF2Attrib_HookValueFloat(0.0, "regeneration_powerup", client) == 1.0 || TF2Attrib_HookValueFloat(0.0, "vampire_powerup", client) == 1.0 || TF2Attrib_HookValueFloat(0.0, "vampire_powerup", client) == 3.0 || 1.0 <= TF2Attrib_HookValueFloat(0.0, "plague_powerup", client) <= 2.0)
+		if(g_ClientCache[client].regeneration == 1.0 || vampPowerup == 1.0 || vampPowerup == 3.0 || (1.0 <= plaguePowerup && plaguePowerup <= 2.0))
 			TotalResistance *= 1.333;
 		
-		if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", client) == 2 || TF2Attrib_HookValueFloat(0.0, "inverter_powerup", client) == 2
-		|| TF2Attrib_HookValueFloat(0.0, "king_powerup", client) == 3)
+		if(koPowerup == 2.0 || invPowerup == 2.0 || kingPowerup == 3.0)
 			TotalResistance *= 1.5;
 	}
 
@@ -110,76 +227,49 @@ float GetResistance(int client, bool includeReduction = false, float penetration
 }
 stock void DOTStock(int victim,int attacker,float damage,int weapon = -1,int damagetype = 0,int repeats = 1,float initialDelay = 0.0,float tickspeed = 1.0, bool stackable = false)
 {
+	#pragma unused stackable
+	if(repeats <= 0 || tickspeed <= 0.0)
+		return;
 	if(IsValidForDamage(victim) && IsValidClient3(attacker))
 	{
-		if(DOTStacked[victim][attacker] == false || stackable == true)
-		{
-			Handle hPack = CreateDataPack();
-			WritePackCell(hPack, EntIndexToEntRef(victim));
-			WritePackCell(hPack, EntIndexToEntRef(attacker));
-			WritePackFloat(hPack, damage);
-			if(IsValidEdict(weapon))
-			{
-				WritePackCell(hPack, EntIndexToEntRef(weapon));
-			}
-			else
-			{
-				WritePackCell(hPack, weapon);
-			}
-			WritePackCell(hPack, damagetype);
-			WritePackCell(hPack, repeats);
-			WritePackCell(hPack, stackable);
-			WritePackFloat(hPack, tickspeed);
-			CreateTimer(initialDelay,DOTDamage,hPack);
-			if(!stackable)
-			{
-				DOTStacked[victim][attacker] = true;
-			}
-		}
+		DataPack hPack = new DataPack();
+		hPack.WriteCell(EntIndexToEntRef(victim));
+		hPack.WriteCell(EntIndexToEntRef(attacker));
+		hPack.WriteFloat(damage);
+		hPack.WriteCell(IsValidEdict(weapon) ? EntIndexToEntRef(weapon) : weapon);
+		hPack.WriteCell(damagetype);
+		hPack.WriteFloat(GetGameTime() + initialDelay);
+		hPack.WriteCell(repeats);
+		CreateTimer(tickspeed, DOTDamage, hPack, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
 	}
 }
 stock Action DOTDamage(Handle timer, DataPack data)
 {
-	ResetPack(data);
-	int victim = EntRefToEntIndex(ReadPackCell(data));
-	int attacker = EntRefToEntIndex(ReadPackCell(data));
-	float damage = ReadPackFloat(data);
-	int weapon = EntRefToEntIndex(ReadPackCell(data));
-	int damagetype = ReadPackCell(data);
-	int repeats = ReadPackCell(data);
-	bool stackable = view_as<bool>(ReadPackCell(data));
-	float tickspeed = ReadPackFloat(data);
-	if(repeats >= 1)
+	data.Reset();
+	int victim = EntRefToEntIndex(data.ReadCell());
+	int attacker = EntRefToEntIndex(data.ReadCell());
+	float damage = data.ReadFloat();
+	int weapon = EntRefToEntIndex(data.ReadCell());
+	int damagetype = data.ReadCell();
+	float startTime = data.ReadFloat();
+	DataPackPos repeatsPos = data.Position;
+	int repeats = data.ReadCell();
+
+	if(GetGameTime() < startTime)
+		return Plugin_Continue;
+
+	if(repeats >= 1 && IsValidForDamage(victim) && IsValidClient3(attacker))
 	{
-		if(IsValidForDamage(victim) && IsValidClient3(attacker))
+		SDKHooks_TakeDamage(victim, attacker, attacker, damage, damagetype | DMG_IGNOREHOOK, weapon, NULL_VECTOR, NULL_VECTOR, false);
+		repeats--;
+		if(repeats >= 1)
 		{
-			SDKHooks_TakeDamage(victim,attacker,attacker,damage,damagetype|DMG_IGNOREHOOK,weapon,NULL_VECTOR,NULL_VECTOR,false);
-			repeats--;
-			Handle hPack = CreateDataPack();
-			WritePackCell(hPack, EntIndexToEntRef(victim));
-			WritePackCell(hPack, EntIndexToEntRef(attacker));
-			WritePackFloat(hPack, damage);
-			if(IsValidEdict(weapon))
-			{
-				WritePackCell(hPack, EntIndexToEntRef(weapon));
-			}
-			else
-			{
-				WritePackCell(hPack, weapon);
-			}
-			WritePackCell(hPack, damagetype);
-			WritePackCell(hPack, repeats);
-			WritePackCell(hPack, stackable);
-			WritePackFloat(hPack, tickspeed);
-			CreateTimer(tickspeed,DOTDamage,hPack);
+			data.Position = repeatsPos;
+			data.WriteCell(repeats);
+			return Plugin_Continue;
 		}
 	}
-	else if(!stackable)
-	{
-		DOTStacked[victim][attacker] = false;
-	}
-	delete data;
-	return Plugin_Continue;
+	return Plugin_Stop;
 }
 
 stock int CreateParticle(iEntity, char[] strParticle, bool bAttach = false, char[] strAttachmentPoint="", float time = 2.0,float fOffset[3]={0.0, 0.0, 0.0}, bool parentAngle = false, attachType = 0)
@@ -283,6 +373,7 @@ void SpawnBulletTracer(float startPos[3], float endPos[3], char[] tracerName)
 {
     static int effectTable = INVALID_STRING_TABLE;
     static int particleTable = INVALID_STRING_TABLE;
+    static int effectIndex = INVALID_STRING_INDEX;
 
     if (effectTable == INVALID_STRING_TABLE)
         effectTable = FindStringTable("EffectDispatch");
@@ -290,12 +381,16 @@ void SpawnBulletTracer(float startPos[3], float endPos[3], char[] tracerName)
     if (particleTable == INVALID_STRING_TABLE)
         particleTable = FindStringTable("ParticleEffectNames");
 
-    int effectIndex = FindStringIndex(effectTable, "ParticleTracer");
     if (effectIndex == INVALID_STRING_INDEX)
     {
-        bool save = LockStringTables(false);
-		AddToStringTable(effectTable, "ParticleTracer");
-        LockStringTables(save);
+        effectIndex = FindStringIndex(effectTable, "ParticleTracer");
+        if (effectIndex == INVALID_STRING_INDEX)
+        {
+            bool save = LockStringTables(false);
+            AddToStringTable(effectTable, "ParticleTracer");
+            LockStringTables(save);
+            effectIndex = FindStringIndex(effectTable, "ParticleTracer");
+        }
     }
 
     int particleIndex = FindStringIndex(particleTable, tracerName);
@@ -326,19 +421,24 @@ public void insertBuff(int client, Buff newBuff){
 	playerBuffs[client][replacementID] = OnStatusEffectApplied(client, newBuff);
 	//PrintToServer("added %s to %N for %.2fs. ID = %i, index = %i", newBuff.name, client, newBuff.duration -GetGameTime(), newBuff.id, replacementID);
 }
+public int FindActiveBuff(int client, int buffId, float now)
+{
+	int found = -1;
+	bool checkNull = isBonus[buffId];
+	for(int i = 0; i < MAXBUFFS; ++i)
+	{
+		int id = playerBuffs[client][i].id;
+		if(id == 0)
+			continue;
+		if(checkNull && id == Buff_Nullification && playerBuffs[client][i].duration > now)
+			return -1;
+		if(found == -1 && id == buffId && playerBuffs[client][i].duration > now)
+			found = i;
+	}
+	return found;
+}
 public bool hasBuffIndex(int client, int index){
-	if(isBonus[index]){
-		for(int i = 0; i < MAXBUFFS; ++i){
-			if(playerBuffs[client][i].id == Buff_Nullification && playerBuffs[client][i].duration > GetGameTime())
-				return false;
-		}
-	}
-
-	for(int i = 0; i < MAXBUFFS; ++i){
-		if(playerBuffs[client][i].id == index && playerBuffs[client][i].duration > GetGameTime())
-			return true;
-	}
-	return false;
+	return FindActiveBuff(client, index, GetGameTime()) != -1;
 }
 public int getBuffInArray(int client, int index){
 	for(int i = 0; i < MAXBUFFS; ++i){
@@ -456,10 +556,13 @@ float applyMultSeverityMod(float val, float severity){
 	return 1.0;
 }
 
-public void ManagePlayerBuffs(int i){
+public void ManagePlayerBuffs(int i, float now, float teamTacticsBonus){
 	float additiveDamageRawBuff,additiveDamageMultBuff = 1.0,multiplicativeDamageBuff = 1.0,additiveAttackSpeedMultBuff = 1.0,multiplicativeAttackSpeedMultBuff = 1.0,additiveMoveSpeedMultBuff = 1.0,additiveDamageTakenBuff = 1.0,multiplicativeDamageTakenBuff = 1.0, additiveArmorPenetration = 0.0, multiplicativeMoveSpeedMult = 1.0, additiveCritBlock = 0.0;
 
-	char details[255] = "Statuses Active:"
+	bool buildHud = (!IsFakeClient(i) && disableIFMiniHud[i] <= now && g_flNextBuffHud[i] <= now);
+	char details[255];
+	if(buildHud)
+		details = "Statuses Active:";
 
 	if(!hasBuffIndex(i, Buff_Nullification)) {
 		for(int buff = 0;buff < MAXBUFFS; buff++)
@@ -468,7 +571,7 @@ public void ManagePlayerBuffs(int i){
 				continue;
 
 			//Clear out any non-active buffs.
-			if(playerBuffs[i][buff].duration != 0.0 && playerBuffs[i][buff].duration < GetGameTime()){
+			if(playerBuffs[i][buff].duration != 0.0 && playerBuffs[i][buff].duration < now){
 				clearBuff(i, buff);
 				buffChange[i]=true;
 				continue;
@@ -503,10 +606,12 @@ public void ManagePlayerBuffs(int i){
 			multiplicativeAttackSpeedMultBuff *= applyMultSeverityMod(playerBuffs[i][buff].multiplicativeAttackSpeedMult, playerBuffs[i][buff].severity);
 			multiplicativeMoveSpeedMult *= applyMultSeverityMod(playerBuffs[i][buff].multiplicativeMoveSpeedMult, playerBuffs[i][buff].severity);
 
-			if(playerBuffs[i][buff].description[0] != '\0')
-				Format(details, sizeof(details), "%s\n%s: - %.1fs\n  %s", details, playerBuffs[i][buff].name, playerBuffs[i][buff].duration - GetGameTime(), playerBuffs[i][buff].description);
-			else
-				Format(details, sizeof(details), "%s\n%s - %.1fs", details, playerBuffs[i][buff].name, playerBuffs[i][buff].duration - GetGameTime());
+			if(buildHud){
+				if(playerBuffs[i][buff].description[0] != '\0')
+					Format(details, sizeof(details), "%s\n%s: - %.1fs\n  %s", details, playerBuffs[i][buff].name, playerBuffs[i][buff].duration - now, playerBuffs[i][buff].description);
+				else
+					Format(details, sizeof(details), "%s\n%s - %.1fs", details, playerBuffs[i][buff].name, playerBuffs[i][buff].duration - now);
+			}
 		}
 	}
 
@@ -514,14 +619,15 @@ public void ManagePlayerBuffs(int i){
 	if(relentlessPowerup != Address_Null){
 		buffChange[i] = true;
 		if(TF2Attrib_GetValue(relentlessPowerup) > 0.0){
-			Format(details, sizeof(details), "%s\n%s", details, "Relentless Powerup");
+			if(buildHud)
+				Format(details, sizeof(details), "%s\n%s", details, "Relentless Powerup");
 			additiveAttackSpeedMultBuff += (relentlessTicks[i] > 667 ? 667 : relentlessTicks[i])/(TICKRATE*5.0);
 		}
 		else
 			TF2Attrib_RemoveByName(i, "relentless powerup");
 	}
 
-	if(GetAttribute(i, "supernova powerup", 0.0) == 3){
+	if(buildHud && GetAttribute(i, "supernova powerup", 0.0) == 3){
 		float buff = 1.0;
 		for(int victims = 1;victims<=MaxClients;victims++){
 			if(isTagged[i][victims])
@@ -553,87 +659,120 @@ public void ManagePlayerBuffs(int i){
 		additiveDamageMultBuff += 0.2;
 	}
 	
-	float teamTacticsBonus = 0.0;
-	for(int savior = 1;savior<=MaxClients;++savior){
-		if(!IsValidClient3(savior))
-			continue;
-		if(!IsPlayerAlive(savior))
-			continue;
-		if(IsOnDifferentTeams(i,savior))
-			continue;
-
-		teamTacticsBonus += TeamTacticsBuildup[savior];
-	}
 	additiveDamageMultBuff += teamTacticsBonus;
 
-	if(teamTacticsBonus > 0.0){
+	if(buildHud && teamTacticsBonus > 0.0){
 		Format(details, sizeof(details), "%s\n%s - %.1f٪", details, "Team Tactics", teamTacticsBonus*100);
 	}
 
 	float reactiveAirblastRes = 1.0;
 	if(hasBuffIndex(i, Buff_Airblasted)){
-		reactiveAirblastRes -= 0.25*(playerBuffs[i][getBuffInArray(i, Buff_Airblasted)].duration-GetGameTime());
+		reactiveAirblastRes -= 0.25*(playerBuffs[i][getBuffInArray(i, Buff_Airblasted)].duration-now);
 	}
 
-	TF2Attrib_SetByName(i, "additive damage bonus", additiveDamageRawBuff);
-	TF2Attrib_SetByName(i, "damage mult 1", additiveDamageMultBuff*multiplicativeDamageBuff);
-	TF2Attrib_SetByName(i, "firerate player buff", 1.0/(additiveAttackSpeedMultBuff*multiplicativeAttackSpeedMultBuff));
-	TF2Attrib_SetByName(i, "firerate sentry buff", 1.0/(additiveAttackSpeedMultBuff*multiplicativeAttackSpeedMultBuff));
-	TF2Attrib_SetByName(i, "recharge rate player buff", 1.0/(additiveAttackSpeedMultBuff*multiplicativeAttackSpeedMultBuff));
-	TF2Attrib_SetByName(i, "Reload time decreased", 1.0/(additiveAttackSpeedMultBuff*multiplicativeAttackSpeedMultBuff));
-	TF2Attrib_SetByName(i, "movespeed player buff", additiveMoveSpeedMultBuff*multiplicativeMoveSpeedMult);
-	TF2Attrib_SetByName(i, "damage taken mult 4", additiveDamageTakenBuff*multiplicativeDamageTakenBuff);
-	TF2Attrib_SetByName(i, "armor penetration buff", additiveArmorPenetration);
-	TF2Attrib_SetByName(i, "airblast vulnerability multiplier hidden", reactiveAirblastRes);
-	TF2Attrib_SetByName(i, "critical block rating buff", additiveCritBlock);
-	TF2Attrib_ClearCache(i);
-	TF2Util_UpdatePlayerSpeed(i);
-	int CWeapon = GetEntPropEnt(i, Prop_Send, "m_hActiveWeapon");
-	if(IsValidWeapon(CWeapon)){
-		TF2Attrib_ClearCache(CWeapon);
+	float dmgMult = additiveDamageMultBuff*multiplicativeDamageBuff;
+	float atkSpdInv = 1.0/(additiveAttackSpeedMultBuff*multiplicativeAttackSpeedMultBuff);
+	float moveSpd = additiveMoveSpeedMultBuff*multiplicativeMoveSpeedMult;
+	float dmgTaken = additiveDamageTakenBuff*multiplicativeDamageTakenBuff;
+
+	bool anyChanged = false;
+	bool speedChanged = false;
+	bool forceInit = !g_BuffApplied[i].initialized;
+
+	if(forceInit || g_BuffApplied[i].additiveDamageRaw != additiveDamageRawBuff){
+		TF2Attrib_SetByName(i, "additive damage bonus", additiveDamageRawBuff);
+		g_BuffApplied[i].additiveDamageRaw = additiveDamageRawBuff;
+		anyChanged = true;
+	}
+	if(forceInit || g_BuffApplied[i].damageMult != dmgMult){
+		TF2Attrib_SetByName(i, "damage mult 1", dmgMult);
+		g_BuffApplied[i].damageMult = dmgMult;
+		anyChanged = true;
+	}
+	if(forceInit || g_BuffApplied[i].attackSpeedInv != atkSpdInv){
+		TF2Attrib_SetByName(i, "firerate player buff", atkSpdInv);
+		TF2Attrib_SetByName(i, "firerate sentry buff", atkSpdInv);
+		TF2Attrib_SetByName(i, "recharge rate player buff", atkSpdInv);
+		TF2Attrib_SetByName(i, "Reload time decreased", atkSpdInv);
+		g_BuffApplied[i].attackSpeedInv = atkSpdInv;
+		anyChanged = true;
+	}
+	if(forceInit || g_BuffApplied[i].moveSpeedMult != moveSpd){
+		TF2Attrib_SetByName(i, "movespeed player buff", moveSpd);
+		g_BuffApplied[i].moveSpeedMult = moveSpd;
+		anyChanged = true;
+		speedChanged = true;
+	}
+	if(forceInit || g_BuffApplied[i].damageTakenMult != dmgTaken){
+		TF2Attrib_SetByName(i, "damage taken mult 4", dmgTaken);
+		g_BuffApplied[i].damageTakenMult = dmgTaken;
+		anyChanged = true;
+	}
+	if(forceInit || g_BuffApplied[i].armorPen != additiveArmorPenetration){
+		TF2Attrib_SetByName(i, "armor penetration buff", additiveArmorPenetration);
+		g_BuffApplied[i].armorPen = additiveArmorPenetration;
+		anyChanged = true;
+	}
+	if(forceInit || g_BuffApplied[i].airblastRes != reactiveAirblastRes){
+		TF2Attrib_SetByName(i, "airblast vulnerability multiplier hidden", reactiveAirblastRes);
+		g_BuffApplied[i].airblastRes = reactiveAirblastRes;
+		anyChanged = true;
+	}
+	if(forceInit || g_BuffApplied[i].critBlock != additiveCritBlock){
+		TF2Attrib_SetByName(i, "critical block rating buff", additiveCritBlock);
+		g_BuffApplied[i].critBlock = additiveCritBlock;
+		anyChanged = true;
+	}
+	g_BuffApplied[i].initialized = true;
+
+	if(anyChanged){
+		TF2Attrib_ClearCache(i);
+		int CWeapon = GetEntPropEnt(i, Prop_Send, "m_hActiveWeapon");
+		if(IsValidWeapon(CWeapon)){
+			TF2Attrib_ClearCache(CWeapon);
+		}
+	}
+	if(speedChanged){
+		TF2Util_UpdatePlayerSpeed(i);
 	}
 
-	if(miniCritStatusVictim[i]-GetGameTime() > 0.0){
-		Format(details, sizeof(details), "%s\n%s - %.1fs", details, "Marked-For-Death", miniCritStatusVictim[i]-GetGameTime());
+	if(miniCritStatusVictim[i]-now > 0.0){
+		if(buildHud)
+			Format(details, sizeof(details), "%s\n%s - %.1fs", details, "Marked-For-Death", miniCritStatusVictim[i]-now);
 		TF2_AddCondition(i, TFCond_MarkedForDeath, 0.2);
 	}
-	if(miniCritStatusAttacker[i]-GetGameTime() > 0.0){
-		Format(details, sizeof(details), "%s\n%s - %.1fs", details, "Minicrits", miniCritStatusAttacker[i]-GetGameTime());
+	if(miniCritStatusAttacker[i]-now > 0.0){
+		if(buildHud)
+			Format(details, sizeof(details), "%s\n%s - %.1fs", details, "Minicrits", miniCritStatusAttacker[i]-now);
 		TF2_AddCondition(i, TFCond_Buffed, 0.2);
 	}
 
-	if(IsFakeClient(i) || disableIFMiniHud[i] > GetGameTime())
+	if(!buildHud)
 		return;
 
-	if(LightningEnchantmentDuration[i] > GetGameTime()){
-		Format(details, sizeof(details), "%s\nLightning Enchantment | %.2fs | +%s DPS", details, LightningEnchantmentDuration[i] - GetGameTime(),  GetAlphabetForm(LightningEnchantment[i]));
+	if(LightningEnchantmentDuration[i] > now){
+		Format(details, sizeof(details), "%s\nLightning Enchantment | %.2fs | +%s DPS", details, LightningEnchantmentDuration[i] - now,  GetAlphabetForm(LightningEnchantment[i]));
 	}
-	if(DarkmoonBladeDuration[i] > GetGameTime()){
-		Format(details, sizeof(details), "%s\nDarkmoon Blade | %.2fs | +%s Melee Damage", details, DarkmoonBladeDuration[i] - GetGameTime(), GetAlphabetForm(DarkmoonBlade[i]));
+	if(DarkmoonBladeDuration[i] > now){
+		Format(details, sizeof(details), "%s\nDarkmoon Blade | %.2fs | +%s Melee Damage", details, DarkmoonBladeDuration[i] - now, GetAlphabetForm(DarkmoonBlade[i]));
 	}
-	if(InfernalEnchantmentDuration[i] > GetGameTime()){
-		Format(details, sizeof(details), "%s\nInfernal Enchantment | %.2fs | +%s Infernal DPS", details, InfernalEnchantmentDuration[i] - GetGameTime(), GetAlphabetForm(InfernalEnchantment[i]));
+	if(InfernalEnchantmentDuration[i] > now){
+		Format(details, sizeof(details), "%s\nInfernal Enchantment | %.2fs | +%s Infernal DPS", details, InfernalEnchantmentDuration[i] - now, GetAlphabetForm(InfernalEnchantment[i]));
 	}
 	if(karmicJusticeScaling[i]){
 		Format(details, sizeof(details), "%s\nKarmic Justice | %.2f Scaling", details, karmicJusticeScaling[i]);
 	}
 
-	if(MadmilkDuration[i]-GetGameTime() > 0.0){
-		Format(details, sizeof(details), "%s\n%s - %.1fs", details, "Milked", MadmilkDuration[i]-GetGameTime());
+	if(MadmilkDuration[i]-now > 0.0){
+		Format(details, sizeof(details), "%s\n%s - %.1fs", details, "Milked", MadmilkDuration[i]-now);
 	}
 
 	if(TF2_IsPlayerInCondition(i, TFCond_AfterburnImmune)){
 		Format(details, sizeof(details), "%s\n%s - %.1fs", details, "Afterburn Immunity", TF2Util_GetPlayerConditionDuration(i, TFCond_AfterburnImmune));
 	}
 	else{
-		float totalAfterburn = 0.0;
-		for(int stack=0; stack<MAX_AFTERBURN_STACKS;stack++){
-			if(playerAfterburn[i][stack].remainingTicks <= 0)
-				continue;
-			
-			totalAfterburn += playerAfterburn[i][stack].damage;
-		}
-		if(totalAfterburn > 0) {
+		float totalAfterburn = g_TotalAfterburnDPS[i];
+		if(totalAfterburn > 0.0) {
 			Format(details, sizeof(details), "%s\nAfterburn | %s Incoming DPS", details, GetAlphabetForm(totalAfterburn));
 		}
 	}
@@ -641,8 +780,8 @@ public void ManagePlayerBuffs(int i){
 	if(additiveDamageRawBuff != 0.0)
 		Format(details, sizeof(details), "%s\n+%i Damage", details, RoundToNearest(additiveDamageRawBuff));
 	
-	if(additiveDamageMultBuff*multiplicativeDamageBuff != 1.0)
-		Format(details, sizeof(details), "%s\n+%i٪ Damage", details, RoundToNearest(((additiveDamageMultBuff*multiplicativeDamageBuff)-1.0)*100.0) );
+	if(dmgMult != 1.0)
+		Format(details, sizeof(details), "%s\n+%i٪ Damage", details, RoundToNearest((dmgMult-1.0)*100.0) );
 
 	if(additiveAttackSpeedMultBuff*multiplicativeAttackSpeedMultBuff != 1.0)
 		Format(details, sizeof(details), "%s\n+%i٪ Fire Rate", details, RoundToNearest(((additiveAttackSpeedMultBuff*multiplicativeAttackSpeedMultBuff)-1.0)*100.0) );
@@ -652,10 +791,10 @@ public void ManagePlayerBuffs(int i){
 	else if(additiveMoveSpeedMultBuff < 1.0)
 		Format(details, sizeof(details), "%s\n%i٪ Move Speed", details, RoundToNearest((additiveMoveSpeedMultBuff-1.0)*100.0) );
 
-	if(additiveDamageTakenBuff*multiplicativeDamageTakenBuff > 1.0)
-		Format(details, sizeof(details), "%s\n+%i٪ Damage Vulnerability", details, RoundToNearest(((additiveDamageTakenBuff*multiplicativeDamageTakenBuff)-1.0)*100.0) );
-	else if (additiveDamageTakenBuff*multiplicativeDamageTakenBuff < 1.0)
-		Format(details, sizeof(details), "%s\n-%i٪ Damage Taken", details, RoundToNearest((1.0-(additiveDamageTakenBuff*multiplicativeDamageTakenBuff)) *100.0) );
+	if(dmgTaken > 1.0)
+		Format(details, sizeof(details), "%s\n+%i٪ Damage Vulnerability", details, RoundToNearest((dmgTaken-1.0)*100.0) );
+	else if (dmgTaken < 1.0)
+		Format(details, sizeof(details), "%s\n-%i٪ Damage Taken", details, RoundToNearest((1.0-dmgTaken) *100.0) );
 
 	float healingMult = GetPlayerHealingMultiplier(i);
 	if(healingMult > 1.0)
@@ -669,6 +808,7 @@ public void ManagePlayerBuffs(int i){
 		Format(details, sizeof(details), "%s\n%.0f Critical Block Rating", details, additiveCritBlock);
 
 	SendItemInfo(i, details);
+	g_flNextBuffHud[i] = now + 0.2;
 }
 public ApplyUberBuffs(int medic, int target, int medigun){
 	/*
@@ -724,24 +864,26 @@ public ApplyUberBuffs(int medic, int target, int medigun){
 }
 public GetUpgrade_CatList(char[] WCName)
 {
-	int i, wis, w_id
-	
-	wis = 0
-	
-	for (i = wis, w_id = -1; i < WCNAMELISTSIZE; ++i)
+	int w_id = -1;
+	if (g_WeaponCatMap != null)
+	{
+		char lowerName[128];
+		strcopy(lowerName, sizeof(lowerName), WCName);
+		for (int ci = 0; lowerName[ci] != '\0'; ++ci)
+			lowerName[ci] = CharToLower(lowerName[ci]);
+		if (g_WeaponCatMap.GetValue(lowerName, w_id))
+			return w_id;
+		return -1;
+	}
+
+	for (int i = 0; i < WCNAMELISTSIZE; ++i)
 	{
 		if (StrEqual(wcnamelist[i], WCName, false))
 		{
-			w_id = wcname_l_idx[i]
-			
-			return w_id
+			return wcname_l_idx[i];
 		}
 	}
-	if (w_id < -1)
-	{
-		PrintToServer("UberUpgrade error: #%s# was not a valid weapon classname..", WCName)
-	}
-	return w_id
+	return w_id;
 }
 public float ParseShorthand(char[] input, int size){
 	int thousands = ReplaceString(input, size, "k", "", false);
@@ -759,7 +901,6 @@ stock EntityExplosion(owner, float damage, float radius, float pos[3], soundType
 {
 	if(entity == -1 || !IsValidEdict(entity))
 		entity = owner;
-	int i = -1;
 
 	if (!useWeaponDamage) {
 		damagetype |= DMG_IGNOREHOOK;
@@ -770,47 +911,55 @@ stock EntityExplosion(owner, float damage, float radius, float pos[3], soundType
 		}
 	}
 
-	while ((i = FindEntityByClassname(i, "*")) != -1)
-	{
-		if(IsValidForDamage(i) && !ShouldNotHit[entity][i] && IsOnDifferentTeams(owner,i) && i != entity)
-		{
-			float targetvec[3];
-			float distance;
-			GetEntPropVector(i, Prop_Data, "m_vecOrigin", targetvec);
-			distance = GetVectorDistance(pos, targetvec)
-			if(distance <= radius)
-			{
-				if(IsPointVisible(pos,targetvec))
-				{
-					float baseExplosionDamage = damage;
-					if(falloff != 0.0)
-					{
-						float ratio = (1.0-(distance/radius)*falloff);
-						if(ratio < 0.5)
-							ratio = 0.5;
-						if(ratio >= 0.95)
-							ratio = 1.0;
-						baseExplosionDamage *= ratio
-					}
+	int ownerTeam = IsValidClient3(owner) ? GetClientTeam(owner) : -1;
+	float radiusSq = radius * radius;
+	bool validWeapon = IsValidEdict(weapon);
 
-					if(IsValidEdict(weapon) && IsValidClient3(i))
-					{
-						SDKHooks_TakeDamage(i,entity,owner,baseExplosionDamage,damagetype,weapon,_,_,false)
-						if(knockback > 0.0)
-							PushEntity(i, owner, knockback, 200.0);
-						
-						if(ignition)
-							applyAfterburn(i, owner, weapon, damage);
-					}
-					else
-					{
-						SDKHooks_TakeDamage(i,entity,owner,baseExplosionDamage,damagetype,_,_,_, false);
-					}
-					if(noMultihit)
-						ShouldNotHit[entity][i] = true;
-				}
-			}
+	for(int i = 1; i <= MaxClients; ++i)
+	{
+		if(i == entity || !IsClientInGame(i) || !IsPlayerAlive(i) || IsClientObserver(i))
+			continue;
+		if(IsShouldNotHit(entity, i))
+			continue;
+		if(ownerTeam != -1 ? (GetClientTeam(i) == ownerTeam) : !IsOnDifferentTeams(owner, i))
+			continue;
+
+		float targetvec[3];
+		GetEntPropVector(i, Prop_Data, "m_vecOrigin", targetvec);
+		float distSq = GetVectorDistance(pos, targetvec, true);
+		if(distSq > radiusSq)
+			continue;
+
+		if(!IsPointVisible(pos, targetvec))
+			continue;
+
+		float baseExplosionDamage = damage;
+		if(falloff != 0.0)
+		{
+			float distance = SquareRoot(distSq);
+			float ratio = (1.0 - (distance / radius) * falloff);
+			if(ratio < 0.5)
+				ratio = 0.5;
+			if(ratio >= 0.95)
+				ratio = 1.0;
+			baseExplosionDamage *= ratio;
 		}
+
+		if(validWeapon)
+		{
+			SDKHooks_TakeDamage(i, entity, owner, baseExplosionDamage, damagetype, weapon, _, _, false);
+			if(knockback > 0.0)
+				PushEntity(i, owner, knockback, 200.0);
+
+			if(ignition)
+				applyAfterburn(i, owner, weapon, damage);
+		}
+		else
+		{
+			SDKHooks_TakeDamage(i, entity, owner, baseExplosionDamage, damagetype, _, _, _, false);
+		}
+		if(noMultihit)
+			SetShouldNotHit(entity, i);
 	}
 	if(visual)
 	{
@@ -896,6 +1045,7 @@ public bool GiveNewWeapon(client, slot)
 	TF2Items_SetClassname(newItem, currentitem_classname[client][slot]);
 	
 	int entity = TF2Items_GiveNamedItem(client, newItem);
+	delete newItem;
 	if (IsValidEdict(entity))
 	{
 		UniqueWeaponRef[client] = EntIndexToEntRef(entity);
@@ -956,6 +1106,7 @@ void GiveNewUpgradedWeapon_(int client, int slot)
 			TF2Attrib_RemoveByName(iEnt, "bullets per shot bonus");
 
 		refreshUpgrades(client, slot);
+		RefreshClientCombatCache(client);
 	}
 }
 stock is_client_got_req(client, upgrade_choice, slot, inum, float rate = 1.0)
@@ -1082,14 +1233,6 @@ public ResetClientUpgrade_slot(client, slot)
 		currentupgrades_idx[client][slot][i] = 0;
 		currentupgrades_idx_mvm_checkpoint[client][slot][i] = 0;
 	}
-	//I AM THE STORM THAT IS APPROACHING
-	//Thank you retard MR L
-	for(int i = 0; i < MAX_ATTRIBUTES; ++i)
-	{
-		upgrades_ref_to_idx[client][slot][i] = 20000;
-		upgrades_ref_to_idx_mvm_checkpoint[client][slot][i] = 20000;
-	}
-	
 	if (slot != 4 && currentitem_idx[client][slot] && !replenishStatus)
 	{
 		currentitem_idx[client][slot] = 20000
@@ -1147,7 +1290,6 @@ public DefineAttributesTab(client, itemidx, slot, entity)
 			if (GetTrieValue(_upg_names, Buf, i))
 			{	
 				currentupgrades_idx[client][slot][a2] = i
-				upgrades_ref_to_idx[client][slot][i] = a2;
 				currentupgrades_val[client][slot][a2] = TF2Attrib_GetValue(attr);
 				currentupgrades_i[client][slot][a2] = currentupgrades_val[client][slot][a2];
 				a2++
@@ -1168,7 +1310,6 @@ public DefineAttributesTab(client, itemidx, slot, entity)
 			if (GetTrieValue(_upg_names, Buf, i))
 			{
 				currentupgrades_idx[client][slot][a2] = i
-				upgrades_ref_to_idx[client][slot][i] = a2;
 				currentupgrades_val[client][slot][a2] = inumAttr.Get(a,1);
 				currentupgrades_i[client][slot][a2] = currentupgrades_val[client][slot][a2];
 				a2++
@@ -1180,7 +1321,6 @@ public DefineAttributesTab(client, itemidx, slot, entity)
 			for(a = 0; a < upgrades_weapon_nb_att[upgrades_weapon_current[client]] && a < 42; a++ )
 			{
 				currentupgrades_idx[client][slot][a2] = upgrades_weapon_att_idx[upgrades_weapon_current[client]][a]
-				upgrades_ref_to_idx[client][slot][currentupgrades_idx[client][slot][a2]] = a2;
 				currentupgrades_val[client][slot][a2] = upgrades_weapon_att_amt[upgrades_weapon_current[client]][a];
 				currentupgrades_i[client][slot][a2] = currentupgrades_val[client][slot][a2]
 				a2++
@@ -1534,7 +1674,6 @@ UpgradeItem(client, upgrade_choice, int &inum, float ratio, slot, bool bypassMax
 	if (inum == 20000)
 	{
 		inum = currentupgrades_number[client][slot]
-		upgrades_ref_to_idx[client][slot][upgrade_choice] = inum;
 		currentupgrades_idx[client][slot][inum] = upgrade_choice 
 		currentupgrades_val[client][slot][inum] = upgrades[upgrade_choice].i_val;
 		currentupgrades_number[client][slot] = currentupgrades_number[client][slot] + 1
@@ -1595,10 +1734,11 @@ RespawnEffect(client)
 	TF2Attrib_SetByName(client,"no damage view flinch", 1.0);
 	CreateTimer(0.2,GiveMaxHealth,GetClientUserId(client));
 	CreateTimer(0.2,GiveMaxAmmo,GetClientUserId(client));
+	RefreshClientCombatCache(client);
 }
 UpdateMaxValuesStage(int stage)
 {
-	for(int i = 0;i<MAX_ATTRIBUTES;++i)
+	for(int i = 0;i<_u_id;++i)
 	{
 		if(upgrades[i].staged_max[stage] != 0.0)
 		{
@@ -1613,6 +1753,7 @@ ChangeClassEffect(client)
 		current_class[client] = TF2_GetPlayerClass(client)
 	}
 	TF2Attrib_RemoveAll(client)
+	g_BuffApplied[client].initialized = false;
 	RespawnEffect(client);
 	if(!IsPlayerInSpawn(client))
 	{
@@ -1694,7 +1835,7 @@ public void ThrowBuilding(any buildref) {
 	SetVariantString("!activator");
 	AcceptEntityInput(building, "SetParent", phys);
 
-	CreateTimer(0.1,Timer_ThrownSentryDeploy,  buildref, TIMER_REPEAT);
+	CreateTimer(0.1, Timer_ThrownSentryDeploy, buildref, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 	SDKHook(phys, SDKHook_StartTouch, StartTouchThrownSentryDeploy);
 	jarateWeapon[phys] = EntIndexToEntRef(building);
 }
@@ -2068,6 +2209,7 @@ public Action:GiveBotUpgrades(Handle timer, any:userid)
 		int i = 0;
 		
 		TF2Attrib_RemoveAll(client);
+		g_BuffApplied[client].initialized = false;
 		TF2Attrib_RemoveAll(primary);
 		TF2Attrib_RemoveAll(secondary);
 		TF2Attrib_RemoveAll(melee);
@@ -2913,9 +3055,10 @@ public int getClientParticleStatus(int array[MAXPLAYERS+1], int client){
 	bool particleEnabler = false;
 	if(AreClientCookiesCached(client)){
 		char particleEnabled[32];
-		Cookie thirdperson = FindClientCookie("tp_cookie");
-		if (thirdperson != null) {
-			GetClientCookie(client, thirdperson, particleEnabled, sizeof(particleEnabled));
+		if (g_hThirdPersonCookie == null)
+			g_hThirdPersonCookie = FindClientCookie("tp_cookie");
+		if (g_hThirdPersonCookie != null) {
+			GetClientCookie(client, g_hThirdPersonCookie, particleEnabled, sizeof(particleEnabled));
 			float menuValue = StringToFloat(particleEnabled);
 			if(menuValue != 0){
 				particleEnabler = true;
@@ -2941,21 +3084,21 @@ public void SetZeroGravity(ref)
 public OnAimlessThink(entity){
 	if(!IsValidEdict(entity))
 		return;
-		
-	char classname[32];
-	GetEntityClassname(entity, classname, sizeof(classname));
 
 	float ProjAngle[3], ProjVector[3], ProjVelocity[3];
 	GetEntPropVector(entity, Prop_Data, "m_angRotation", ProjAngle ); 
 	ProjAngle[1] += GetRandomFloat(-5.0, 5.0);
 
 	GetEntPropVector(entity, Prop_Send, "m_vInitialVelocity", ProjVelocity ); 
-	if (GetVectorLength(ProjVelocity ) < 10.0 )
+	float speed = GetVectorLength(ProjVelocity);
+	if (speed < 10.0 ){
 		GetEntPropVector(entity, Prop_Data, "m_vecAbsVelocity", ProjVelocity ); 
+		speed = GetVectorLength(ProjVelocity);
+	}
 
 	GetAngleVectors(ProjAngle, ProjVector, NULL_VECTOR, NULL_VECTOR);
 
-	ScaleVector(ProjVector, GetVectorLength(ProjVelocity));
+	ScaleVector(ProjVector, speed);
 
 	TeleportEntity(entity, NULL_VECTOR, ProjAngle, ProjVector ); 
 }
@@ -3063,7 +3206,7 @@ void ProjParenting(int ref){
 					
 					SetEntProp(iEntity, Prop_Send, "m_usSolidFlags", 0x0004);
 					SetEntPropEnt(iEntity, Prop_Send, "m_hLauncher", CWeapon);
-					SetEntPropEnt(iEntity, Prop_Send, "m_hOriginalLauncher", client);
+					SetEntPropEnt(iEntity, Prop_Send, "m_hOriginalLauncher", CWeapon);
 					CreateTimer(0.1, ElectricBallThink, EntIndexToEntRef(iEntity), TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 					EmitSoundToAll(SOUND_COWMANGLER_SHOT, 0, client, SNDLEVEL_NORMAL, _, 1.0, _, _, fOrigin);
 					isProjectileParented[iEntity] = true;
@@ -3077,17 +3220,23 @@ public OnFireballThink(entity)
 {
 	if(IsValidEdict(entity))
 	{
-		int owner = getOwner(entity);
-		if(!IsValidClient3(owner))
-			return;
-		int CWeapon = GetEntPropEnt(owner, Prop_Send, "m_hActiveWeapon");
-		if(!IsValidWeapon(CWeapon))
-			return;
+		float maxDistSq = g_FireballMaxDistSq[entity];
+		if(maxDistSq <= 0.0)
+		{
+			int owner = getOwner(entity);
+			if(!IsValidClient3(owner))
+				return;
+			int CWeapon = GetEntPropEnt(owner, Prop_Send, "m_hActiveWeapon");
+			if(!IsValidWeapon(CWeapon))
+				return;
 
-		float distance = GetAttribute(CWeapon, "fireball distance", 500.0);
+			float distance = GetAttribute(CWeapon, "fireball distance", 500.0);
+			maxDistSq = distance * distance;
+			g_FireballMaxDistSq[entity] = maxDistSq;
+		}
 		float origin[3];
 		GetEntPropVector(entity, Prop_Data, "m_vecOrigin", origin);
-		if(GetVectorDistance(entitySpawnPositions[entity], origin, true) > distance*distance)
+		if(GetVectorDistance(entitySpawnPositions[entity], origin, true) > maxDistSq)
 			{RemoveEntity(entity);}
 	}
 }
@@ -3105,6 +3254,11 @@ public OnEntityHomingThink(entity)
 	if(HasEntProp(entity,Prop_Send,"m_bTouched") && GetEntProp(entity,Prop_Send,"m_bTouched"))
 		return;
 
+	int tickRate = homingTickRate[entity];
+	int curTick = homingTicks[entity]++;
+	if(tickRate > 0 && (curTick % tickRate) != 0)
+		return;
+
 	int owner = getOwner(entity);
 	if(!IsValidClient3(owner) && IsValidEdict(owner) && HasEntProp(owner,Prop_Send,"m_hBuilder"))
 		owner = GetEntPropEnt(owner,Prop_Send,"m_hBuilder" );
@@ -3112,56 +3266,55 @@ public OnEntityHomingThink(entity)
 	if (!IsValidClient3(owner))
 		return;
 
-	float distance = 9999999.0;
+	float maxDistSq = homingRadius[entity]*homingRadius[entity];
+	float distance = maxDistSq + 1.0;
 	int Target = GetClosestTarget(entity, owner, _, distance);
 
-	if(!IsValidClient3(Target) || distance > homingRadius[entity]*homingRadius[entity])
+	if(!IsValidClient3(Target) || distance > maxDistSq)
 		return;
 
-	if(homingTickRate[entity] == 0 || homingTicks[entity] % homingTickRate[entity] == 0)
-	{
-		float ProjLocation[3], ProjVector[3], NewSpeed, ProjAngle[3], AimVector[3], InitialSpeed[3], TargetPos[3];
-		GetEntPropVector(entity, Prop_Send, "m_vInitialVelocity", InitialSpeed ); 
-		if (GetVectorLength(InitialSpeed ) < 10.0 ) 
-			GetEntPropVector(entity, Prop_Data, "m_vecAbsVelocity", InitialSpeed ); 
-		NewSpeed = GetVectorLength(InitialSpeed );
-		
-		GetEntPropVector(entity, Prop_Data, "m_vecOrigin", ProjLocation ); 
-		switch(homingAimStyle[entity])
-		{
-			case HomingStyle_Headshot:
-			{
-				GetClientEyePosition(Target, TargetPos ); 
-			}
-			default:
-			{
-				GetClientAbsOrigin(Target, TargetPos ); 
-				TargetPos[2] += 35.0;
-			}
-		}
-		MakeVectorFromPoints(ProjLocation, TargetPos, AimVector ); 
-		
-		switch(homingAimStyle[entity])
-		{
-			case HomingStyle_Fast:
-			{
-				SubtractVectors(TargetPos, ProjLocation, ProjVector ); //100% HOME
-				if(NewSpeed > 1000)
-					NewSpeed = 1000.0;
-			}
-			default:
-			{
-				GetEntPropVector(entity, Prop_Data, "m_vecAbsVelocity", ProjVector ); //50% HOME
-			}
-		}
-		AddVectors(ProjVector, AimVector, ProjVector ); 
-		NormalizeVector(ProjVector, ProjVector ); 
-		GetEntPropVector(entity, Prop_Data, "m_angRotation", ProjAngle ); 
-		GetVectorAngles(ProjVector, ProjAngle ); 
-		ScaleVector(ProjVector, NewSpeed );
-		TeleportEntity(entity, NULL_VECTOR, ProjAngle, ProjVector );
+	float ProjLocation[3], ProjVector[3], NewSpeed, ProjAngle[3], AimVector[3], InitialSpeed[3], TargetPos[3];
+	GetEntPropVector(entity, Prop_Send, "m_vInitialVelocity", InitialSpeed ); 
+	NewSpeed = GetVectorLength(InitialSpeed);
+	if (NewSpeed < 10.0 ){
+		GetEntPropVector(entity, Prop_Data, "m_vecAbsVelocity", InitialSpeed ); 
+		NewSpeed = GetVectorLength(InitialSpeed);
 	}
-	homingTicks[entity]++;
+	
+	GetEntPropVector(entity, Prop_Data, "m_vecOrigin", ProjLocation ); 
+	switch(homingAimStyle[entity])
+	{
+		case HomingStyle_Headshot:
+		{
+			GetClientEyePosition(Target, TargetPos ); 
+		}
+		default:
+		{
+			GetClientAbsOrigin(Target, TargetPos ); 
+			TargetPos[2] += 35.0;
+		}
+	}
+	MakeVectorFromPoints(ProjLocation, TargetPos, AimVector ); 
+	
+	switch(homingAimStyle[entity])
+	{
+		case HomingStyle_Fast:
+		{
+			SubtractVectors(TargetPos, ProjLocation, ProjVector ); //100% HOME
+			if(NewSpeed > 1000)
+				NewSpeed = 1000.0;
+		}
+		default:
+		{
+			GetEntPropVector(entity, Prop_Data, "m_vecAbsVelocity", ProjVector ); //50% HOME
+		}
+	}
+	AddVectors(ProjVector, AimVector, ProjVector ); 
+	NormalizeVector(ProjVector, ProjVector ); 
+	GetEntPropVector(entity, Prop_Data, "m_angRotation", ProjAngle ); 
+	GetVectorAngles(ProjVector, ProjAngle ); 
+	ScaleVector(ProjVector, NewSpeed );
+	TeleportEntity(entity, NULL_VECTOR, ProjAngle, ProjVector );
 }
 
 PrecisionHoming(entity) 
@@ -3186,14 +3339,16 @@ PrecisionHoming(entity)
 			if(addedRadius > 0){
 				homingRadius[entity] = addedRadius;
 				homingAimStyle[entity] = HomingStyle_Fast;
+				TrackHomingEntity(entity);
 			}
 			if(precision == 1){
 				homingRadius[entity] += 200.0;
 				homingAimStyle[entity] = HomingStyle_Fast;
+				TrackHomingEntity(entity);
 			}
 			else if(precision == 2)
 				if(!Phys_IsPhysicsObject(entity))
-					isAimlessProjectile[entity] = true;
+					TrackAimlessEntity(entity);
 		}
     } 
 }
@@ -3484,7 +3639,7 @@ stock SentryMultishot(entity)
 						WritePackCell(hPack, EntIndexToEntRef(inflictor));
 						WritePackCell(hPack, EntIndexToEntRef(client));
 						WritePackCell(hPack, projCount);
-						CreateTimer(0.1,ShootTwice,hPack);
+						CreateTimer(0.1, ShootTwice, hPack, TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
 					}
 				}
 			}
@@ -3494,10 +3649,16 @@ stock SentryMultishot(entity)
 stock bool PenetrationCallTrace(int entity, int contentsMask, any data) {
 	if(entity != 0 && IsValidEntity(entity) && IsValidForDamage(entity)){
 		if(IsOnDifferentTeams(entity,data)){
-			if(penetrationCount[entity] < 0)
-				penetrationCount[entity] = 0;
-
-			penetrationCount[entity]++;
+			if(penetrationCount[entity] <= 0)
+			{
+				penetrationCount[entity] = 1;
+				if(g_PenetratedCount < sizeof(g_PenetratedEnts))
+					g_PenetratedEnts[g_PenetratedCount++] = entity;
+			}
+			else
+			{
+				penetrationCount[entity]++;
+			}
 			return false;
 		}
 		return false;
@@ -3664,129 +3825,84 @@ public bool IsPlayerInSpawn(int client){
 	float pos[3]; GetEntPropVector(client, Prop_Data, "m_vecAbsOrigin", pos); 
 	return TF2Util_IsPointInRespawnRoom(pos, client, true);
 }
+void PopulateWeaponDPSMap()
+{
+	g_WeaponDPSMap.SetValue("tf_weapon_scattergun", 96.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_soda_popper", 96.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_pep_brawler_blaster", 96.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_shotgun", 96.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_shotgun_primary", 96.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_sentry_revenge", 96.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_shotgun_building_rescue", 96.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_handgun_scout_primary", 133.3);
+	g_WeaponDPSMap.SetValue("tf_weapon_pistol", 100.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_handgun_scout_secondary", 100.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_cleaver", 65.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_rocketlauncher", 112.5);
+	g_WeaponDPSMap.SetValue("tf_weapon_rocketlauncher_directhit", 112.5);
+	g_WeaponDPSMap.SetValue("tf_weapon_rocketlauncher_airstrike", 112.5);
+	g_WeaponDPSMap.SetValue("tf_weapon_particle_cannon", 112.5);
+	g_WeaponDPSMap.SetValue("tf_weapon_raygun", 120.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_drg_pomson", 120.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_shovel", 81.0);
+	g_WeaponDPSMap.SetValue("saxxy", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_fireaxe", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_slap", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_sword", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_bottle", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_stickbomb", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_katana", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_fists", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_wrench", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_robot_arm", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_bonesaw", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_club", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_breakable_sign", 81.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_bat", 70.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_bat_wood", 70.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_bat_fish", 70.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_bat_giftwrap", 70.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_knife", 50.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_flamethrower", 90.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_rocketlauncher_fireball", 125.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_jar_gas", 6.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_jar", 37.5);
+	g_WeaponDPSMap.SetValue("tf_weapon_jar_milk", 37.5);
+	g_WeaponDPSMap.SetValue("tf_weapon_flaregun", 15.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_flaregun_revenge", 15.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_grenadelauncher", 166.6);
+	g_WeaponDPSMap.SetValue("tf_weapon_cannon", 166.6);
+	g_WeaponDPSMap.SetValue("tf_weapon_pipebomblauncher", 200.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_minigun", 360.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_syringegun_medic", 100.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_syringegun", 100.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_compound_bow", 150.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_crossbow", 47.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_sniperrifle", 33.3);
+	g_WeaponDPSMap.SetValue("tf_weapon_sniperrifle_decap", 33.3);
+	g_WeaponDPSMap.SetValue("tf_weapon_sniperrifle_classic", 33.3);
+	g_WeaponDPSMap.SetValue("tf_weapon_smg", 80.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_charged_smg", 80.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_revolver", 80.0);
+	g_WeaponDPSMap.SetValue("tf_weapon_mechanical_arm", 58.33);
+}
+
 stock float TF2_GetWeaponclassDPS(client, weapon)
 {
-	if(IsValidClient3(client))
-    {
-		if(IsValidEdict(weapon))
+	if(IsValidClient3(client) && IsValidEdict(weapon))
+	{
+		int defIdx = GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex");
+		switch(defIdx)
 		{
-			float weaponDPS;
-			char Classname[64];
-			TF2Econ_GetItemClassName(GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex"), Classname, sizeof(Classname));
-			if(StrEqual(Classname,"tf_weapon_scattergun",false) || StrEqual(Classname,"tf_weapon_soda_popper",false) || StrEqual(Classname,"tf_weapon_pep_brawler_blaster",false) || StrEqual(Classname,"tf_weapon_shotgun",false) || 
-			StrEqual(Classname,"tf_weapon_shotgun_primary",false) || StrEqual(Classname,"tf_weapon_sentry_revenge",false) || StrEqual(Classname,"tf_weapon_shotgun_building_rescue",false))
-			{
-				weaponDPS = 96.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_handgun_scout_primary",false))
-			{
-				weaponDPS = 133.3;
-			}
-			else if(StrEqual(Classname,"tf_weapon_pistol",false) || StrEqual(Classname,"tf_weapon_handgun_scout_secondary",false))
-			{
-				weaponDPS = 100.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_cleaver",false))
-			{
-				weaponDPS = 65.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_rocketlauncher",false) || StrEqual(Classname,"tf_weapon_rocketlauncher_directhit",false)
-			|| StrEqual(Classname,"tf_weapon_rocketlauncher_airstrike",false) || StrEqual(Classname,"tf_weapon_particle_cannon",false))
-			{
-				weaponDPS = 112.5;
-			}
-			else if(StrEqual(Classname,"tf_weapon_raygun",false) || StrEqual(Classname,"tf_weapon_drg_pomson",false))
-			{
-				weaponDPS = 120.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_shovel",false) || StrEqual(Classname,"saxxy",false) || StrEqual(Classname,"tf_weapon_fireaxe",false) || StrEqual(Classname,"tf_weapon_slap",false) || StrEqual(Classname,"tf_weapon_sword",false) ||
-			StrEqual(Classname,"tf_weapon_bottle",false) || StrEqual(Classname,"tf_weapon_stickbomb",false) || StrEqual(Classname,"tf_weapon_katana",false) || StrEqual(Classname,"tf_weapon_fists",false) || StrEqual(Classname,"tf_weapon_wrench",false) ||
-			StrEqual(Classname,"tf_weapon_robot_arm",false) || StrEqual(Classname,"tf_weapon_bonesaw",false) || StrEqual(Classname,"tf_weapon_club",false) || StrEqual(Classname,"tf_weapon_breakable_sign",false))
-			{
-				weaponDPS = 81.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_bat",false) || StrEqual(Classname,"tf_weapon_bat_wood",false) || StrEqual(Classname,"tf_weapon_bat_fish",false) || StrEqual(Classname,"tf_weapon_bat_giftwrap",false))
-			{
-				weaponDPS = 70.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_knife",false))
-			{
-				weaponDPS = 50.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_flamethrower",false))
-			{
-				weaponDPS = 90.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_rocketlauncher_fireball",false))
-			{
-				weaponDPS = 125.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_jar_gas",false))
-			{
-				weaponDPS = 6.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_jar",false) || StrEqual(Classname,"tf_weapon_jar_milk",false))
-			{
-				weaponDPS = 37.5;
-			}
-			else if(StrEqual(Classname,"tf_weapon_flaregun",false) || StrEqual(Classname,"tf_weapon_flaregun_revenge",false))
-			{
-				weaponDPS = 15.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_grenadelauncher",false) || StrEqual(Classname,"tf_weapon_cannon",false))
-			{
-				weaponDPS = 166.6;
-			}
-			else if(StrEqual(Classname,"tf_weapon_pipebomblauncher",false))
-			{
-				weaponDPS = 200.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_minigun",false))
-			{
-				weaponDPS = 360.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_syringegun_medic",false) || StrEqual(Classname,"tf_weapon_syringegun",false))
-			{
-				weaponDPS = 100.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_compound_bow",false))
-			{
-				weaponDPS = 150.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_crossbow",false))
-			{
-				weaponDPS = 47.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_sniperrifle",false) || StrEqual(Classname,"tf_weapon_sniperrifle_decap",false) || StrEqual(Classname,"tf_weapon_sniperrifle_classic",false))
-			{
-				weaponDPS = 33.3;
-			}
-			else if(StrEqual(Classname,"tf_weapon_smg",false) || StrEqual(Classname,"tf_weapon_charged_smg",false))
-			{
-				weaponDPS = 80.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_revolver",false))
-			{
-				weaponDPS = 80.0;
-			}
-			else if(StrEqual(Classname,"tf_weapon_mechanical_arm",false))
-			{
-				weaponDPS = 58.33;
-			}
-			else
-			{
-				weaponDPS = 0.0;
-			}
-			switch(GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex")){
-				case 232:{
-					weaponDPS = 448.0;
-				}
-				case 312:{
-					weaponDPS = 700.0;
-				}
-			}
-			return weaponDPS;
+			case 232: return 448.0;
+			case 312: return 700.0;
 		}
+		char Classname[64];
+		TF2Econ_GetItemClassName(defIdx, Classname, sizeof(Classname));
+		float weaponDPS = 0.0;
+		if(g_WeaponDPSMap != null && g_WeaponDPSMap.GetValue(Classname, weaponDPS))
+			return weaponDPS;
+		return 0.0;
 	}
 	return 1.0;
 }
@@ -4075,31 +4191,17 @@ stock float TF2_GetDamageModifiers(client,weapon,bool status=true, bool bullets_
 				int healers = GetEntProp(client, Prop_Send, "m_nNumHealers");
 				if(healers > 0)
 				{
-					for (int i = 1; i <= MaxClients; ++i)
+					for (int i = 0; i < healers; ++i)
 					{
-						if (IsValidClient(i))
-						{
-							int healerweapon = GetEntPropEnt(i, Prop_Send, "m_hActiveWeapon");
-							if(IsValidEdict(healerweapon))
-							{
-								char classname[128]; 
-								GetEdictClassname(healerweapon, classname, sizeof(classname)); 
-								if(StrContains(classname, "medigun") != -1)
-								{
-									if(GetEntPropEnt(healerweapon, Prop_Send, "m_hHealingTarget") == client)
-									{
-										if(IsValidEdict(healerweapon))
-										{
-											Address dmgActive = TF2Attrib_GetByName(healerweapon, "hidden secondary max ammo penalty");
-											if(dmgActive != Address_Null)
-											{
-												medicDMGBonus += TF2Attrib_GetValue(dmgActive);
-											}
-										}
-									}
-								}
-							}
-						}
+						int healer = TF2Util_GetPlayerHealer(client, i);
+						if (!IsValidClient(healer))
+							continue;
+						int healerweapon = GetEntPropEnt(healer, Prop_Send, "m_hActiveWeapon");
+						if (!IsValidWeapon(healerweapon))
+							continue;
+						Address dmgActive = TF2Attrib_GetByName(healerweapon, "hidden secondary max ammo penalty");
+						if (dmgActive != Address_Null)
+							medicDMGBonus += TF2Attrib_GetValue(dmgActive);
 					}
 				}
 				dpsMult *= medicDMGBonus;
@@ -4243,7 +4345,7 @@ void CreateSmokeBombEffect(float position[3], float duration, int team){
 	pack.WriteFloat(duration+GetGameTime());
 	pack.WriteCell(team);
 
-	CreateTimer(0.1, Timer_SmokeBomb, pack, TIMER_REPEAT);
+	CreateTimer(0.1, Timer_SmokeBomb, pack, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
 }
 
 void SendUpgradeDescription(int client, int upgrade_choice, float value){
@@ -4267,10 +4369,18 @@ void SendUpgradeDescription(int client, int upgrade_choice, float value){
 		ReplaceString(result, sizeof(result), "{VALUE}", ValueAsString);
 		Format(result, sizeof(result), "return %s;", result);
 		HSCRIPT script = VScript_CompileScript(result);
-		
-		VScriptExecute execute = new VScriptExecute(script);
-		execute.Execute();
-		Format(result, sizeof(result), "%.1f",execute.ReturnValue);
+		if (script != view_as<HSCRIPT>(Address_Null))
+		{
+			VScriptExecute execute = new VScriptExecute(script);
+			execute.Execute();
+			Format(result, sizeof(result), "%.1f", execute.ReturnValue);
+			delete execute;
+			script.ReleaseScript();
+		}
+		else
+		{
+			strcopy(result, sizeof(result), ValueAsString);
+		}
 		ReplaceStringEx(textCopy, 256, "[", "");
 		ReplaceStringEx(textCopy, 256, "]", "");
 		ReplaceStringEx(textCopy, 256, formula, result);
@@ -4320,6 +4430,15 @@ cleanSlateClient(int client){
 	clearAllBuffs(client);
 	removeAfterburn(client);
 	removeRecoup(client);
+	g_BuffApplied[client].initialized = false;
+	g_flNextBuffHud[client] = 0.0;
+	g_HasActiveRecoup[client] = false;
+	g_HasCorrosiveDOT[client] = false;
+	g_Boss2GroundState[client] = 0;
+	g_Boss2LastWeapon[client] = -1;
+	g_LastGravity[client] = 1.0;
+	ClientCombatCache emptyCache;
+	g_ClientCache[client] = emptyCache;
 
 	for(int i=1;i<=MaxClients;++i)
 	{
@@ -4407,7 +4526,7 @@ ExplosionHookEffects(entity){
 		WritePackFloat(hPack, position[2]);
 		WritePackFloat(hPack, 90.0 * TF2_GetDamageModifiers(owner, weapon));
 		WritePackFloat(hPack, 120.0 * TF2Attrib_HookValueFloat(1.0, "mult_explosion_radius", weapon));
-		CreateTimer(0.2, RecursiveExplosions, hPack, TIMER_REPEAT);
+		CreateTimer(0.2, RecursiveExplosions, hPack, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
 	}
 
 	float waspsCount = GetAttribute(weapon, "explosion wasps", 0.0)
@@ -4511,6 +4630,7 @@ ExplosionHookEffects(entity){
 		const float spread = 8.0;
 		fAngles[1] -= spread + spread/bulletCount;
 
+		g_PenetratedCount = 0;
 		for(int j = 0; j < bulletCount; ++j){
 			fAngles[1] += (spread*2)/bulletCount;
 			float tracepos[3];
@@ -4523,11 +4643,22 @@ ExplosionHookEffects(entity){
 			
 			SpawnBulletTracer(position, tracepos, "bullet_pistol_tracer01_red");
 		}
-		for(int i = 1; i< MAXENTITIES; ++i){
-			if(penetrationCount[i] > 0){
-				SDKHooks_TakeDamage(i,owner,owner,15.0*penetrationCount[i],DMG_BULLET,weapon,_,_,false);
-				penetrationCount[i] = 0;
-			}
+		int hitCount = g_PenetratedCount;
+		int hitEnts[64], hitCounts[64];
+		if(hitCount > 64) hitCount = 64;
+		for(int idx = 0; idx < hitCount; ++idx){
+			int ent = g_PenetratedEnts[idx];
+			hitEnts[idx] = ent;
+			hitCounts[idx] = penetrationCount[ent];
+			penetrationCount[ent] = 0;
+		}
+		for(int idx = hitCount; idx < g_PenetratedCount; ++idx){
+			penetrationCount[g_PenetratedEnts[idx]] = 0;
+		}
+		g_PenetratedCount = 0;
+		for(int idx = 0; idx < hitCount; ++idx){
+			if(hitCounts[idx] > 0)
+				SDKHooks_TakeDamage(hitEnts[idx],owner,owner,15.0*hitCounts[idx],DMG_BULLET,weapon,_,_,false);
 		}
 	}
 }

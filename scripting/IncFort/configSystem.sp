@@ -52,12 +52,18 @@ BrowseWeaponsCatKV(Handle kv)
 			{
 				KvGetSectionName(kv, Buf, sizeof(Buf));
 				wcnamelist[u_id] = Buf
+				char lowerKey[128];
+				strcopy(lowerKey, sizeof(lowerKey), Buf);
+				for (int ci = 0; lowerKey[ci] != '\0'; ++ci)
+					lowerKey[ci] = CharToLower(lowerKey[ci]);
 				KvGetString(kv, "", Buf, 64);
 				if (SetTrieValue(_weaponlist_names, Buf, t_idx, false))
 				{
 					t_idx++
 				}
 				GetTrieValue(_weaponlist_names, Buf, wcname_l_idx[u_id])
+				if (g_WeaponCatMap != null)
+					g_WeaponCatMap.SetValue(lowerKey, wcname_l_idx[u_id], false);
 				
 				u_id++;
 				

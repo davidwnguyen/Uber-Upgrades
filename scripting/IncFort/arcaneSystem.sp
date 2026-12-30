@@ -180,8 +180,8 @@ CastSunlightSpear(client, attuneSlot)
 		DispatchSpawn(iEntity);
 		SDKCall(g_SDKCallInitGrenade, iEntity, fVelocity, vImpulse, client, 50, 146.0);
 
-		CreateTimer(0.2,Timer_LocusMine,  EntIndexToEntRef(iEntity), TIMER_REPEAT);
-		CreateTimer(8.0,SelfDestruct,  EntIndexToEntRef(iEntity));
+		CreateTimer(0.2, Timer_LocusMine, EntIndexToEntRef(iEntity), TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+		CreateTimer(8.0, SelfDestruct, EntIndexToEntRef(iEntity), TIMER_FLAG_NO_MAPCHANGE);
 
 		locusMinesFunction[iEntity] = SpawnSunlightSpear;
 		locusMinesRadius[iEntity] = 200.0*200.0;
@@ -473,7 +473,7 @@ FinishCastSplittingThunder(int client, int spellLevel)
 			CreateParticle(iEntity, "raygun_projectile_red_crit", true, _, 10.0, _, true);
 			CreateParticle(iEntity, "raygun_projectile_red", true, _, 10.0, _, true);
 
-			CreateTimer(GetRandomFloat(0.3,0.5), Timer_SplittingThunderThink, EntIndexToEntRef(iEntity), TIMER_REPEAT);
+			CreateTimer(GetRandomFloat(0.3,0.5), Timer_SplittingThunderThink, EntIndexToEntRef(iEntity), TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 		}
 
 		float clientpos[3];
@@ -864,8 +864,8 @@ public void CheckMines(ref)
 	if(!IsPlayerAlive(client))
 		return;
 	
-	CreateTimer(0.1,Timer_GrenadeMines,  EntIndexToEntRef(entity), TIMER_REPEAT);
-	CreateTimer(20.0,SelfDestruct,  EntIndexToEntRef(entity));
+	CreateTimer(0.1, Timer_GrenadeMines, EntIndexToEntRef(entity), TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(20.0, SelfDestruct, EntIndexToEntRef(entity), TIMER_FLAG_NO_MAPCHANGE);
 	SetEntProp(entity, Prop_Data, "m_nNextThinkTick", -1);
 	lastMinesTime[client] = GetGameTime();
 }
@@ -1255,6 +1255,7 @@ CastBlackskyEye(client, attuneSlot)
 		SDKHook(iEntity, SDKHook_Touch, AddArrowCollisionFunction);
 		homingRadius[iEntity] = radius[spellLevel];
 		homingTickRate[iEntity] = tickRate[spellLevel];
+		TrackHomingEntity(iEntity);
 	}
 }
 CastACallBeyond(client, attuneSlot)
@@ -1327,6 +1328,7 @@ public Action:ACallBeyond(Handle timer, client)
 		homingRadius[iEntity] = radius[spellLevel];
 		homingTickRate[iEntity] = tickRate[spellLevel];
 		homingDelay[iEntity] = 0.1;
+		TrackHomingEntity(iEntity);
 	}
 
 	float clientpos[3];
@@ -1716,9 +1718,10 @@ CastFireballVolley(int client, int attuneSlot){
 		TeleportEntity(iEntity, fOrigin, fAngles, fVelocity);
 		DispatchSpawn(iEntity);
 		SDKHook(iEntity, SDKHook_StartTouch, OnStartTouchDragonsBreath);
-		CreateTimer(10.0,SelfDestruct,EntIndexToEntRef(iEntity));
+		CreateTimer(10.0, SelfDestruct, EntIndexToEntRef(iEntity), TIMER_FLAG_NO_MAPCHANGE);
 		homingRadius[iEntity] = 400.0;
 		homingTickRate[iEntity] = 3;
+		TrackHomingEntity(iEntity);
 	}
 }
 
@@ -1812,7 +1815,7 @@ CastCorpsePiler(int client, int attuneSlot){
 		Handle hPack = CreateDataPack();
 		WritePackCell(hPack, EntIndexToEntRef(CWeapon));
 		WritePackCell(hPack, EntIndexToEntRef(client));
-		CreateTimer(0.06*i, CreateBloodTracer, hPack);
+		CreateTimer(0.06*i, CreateBloodTracer, hPack, TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
 	}
 }
 
@@ -1864,8 +1867,9 @@ CastHomingFlares(int client, int attuneSlot){
 		
 		SDKHook(iEntity, SDKHook_Touch, OnCollisionPhotoViscerator);
 		homingRadius[iEntity] = 400.0;
+		TrackHomingEntity(iEntity);
 		CreateParticle(iEntity, "utaunt_auroraglow_green_parent", true, _, 5.0);
-		CreateTimer(5.0, SelfDestruct, EntIndexToEntRef(iEntity));
+		CreateTimer(5.0, SelfDestruct, EntIndexToEntRef(iEntity), TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
 

@@ -1,5 +1,13 @@
 public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &damagetype, &weapon, float damageForce[3], float damagePosition[3], damagecustom)
 {
+	if(damage <= 0.0)
+		return Plugin_Continue;
+
+	float now = GetGameTime();
+	bool validAttacker = IsValidClient3(attacker);
+	bool validWeapon = IsValidWeapon(weapon);
+	int weaponSlot = validWeapon ? TF2Util_GetWeaponSlot(weapon) : -1;
+
 	if(IsValidClient3(victim))
 	{
 		lastKBSource[victim] = attacker;
@@ -13,17 +21,16 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 			else
 				damage *= dmgMult;
 		}
-		if(TF2Attrib_HookValueFloat(0.0, "resistance_powerup", victim) == 2.0){
-			if(frayNextTime[victim] <= GetGameTime()){
+		if(g_ClientCache[victim].resistance == 2.0){
+			if(frayNextTime[victim] <= now){
 				damage = 0.0;
-				frayNextTime[victim] = GetGameTime()+1.0
+				frayNextTime[victim] = now + 1.0;
 				float position[3], patientPosition[3];
 				GetClientAbsOrigin(victim, position);
+				int victimTeam = GetClientTeam(victim);
 
-				for(int i = 1;i<=MaxClients;++i){
-					if(!IsValidClient3(i))
-						continue;
-					if(IsOnDifferentTeams(victim, i))
+				for(int i = 1; i <= MaxClients; ++i){
+					if(!IsValidClient3(i) || GetClientTeam(i) != victimTeam)
 						continue;
 
 					GetClientAbsOrigin(i, patientPosition);
@@ -45,7 +52,7 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 			}
 			else
 			{
-				if(IsValidClient3(attacker) && TF2_IsPlayerInCondition(attacker, TFCond_CritOnWin))
+				if(validAttacker && TF2_IsPlayerInCondition(attacker, TFCond_CritOnWin))
 				{
 					damage *= 2.0;
 				}
@@ -71,98 +78,102 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 				damage /= GetResistance(victim);
 			}
 		}
-		if(IsValidClient3(attacker) && victim != attacker)
+		if(validAttacker && victim != attacker)
 		{
 			bool isSentry = false;
 			if(IsValidEdict(inflictor)){
-				ShouldNotHome[inflictor][victim] = true;
-				char classname[32]; 
-				GetEdictClassname(inflictor, classname, sizeof(classname));
-				isSentry = StrEqual("obj_sentrygun", classname) || StrEqual("tf_projectile_sentryrocket", classname);
+				SetShouldNotHome(inflictor, victim);
+				if(inflictor > MaxClients){
+					char classname[32]; 
+					GetEdictClassname(inflictor, classname, sizeof(classname));
+					isSentry = StrEqual("obj_sentrygun", classname) || StrEqual("tf_projectile_sentryrocket", classname);
+				}
 			}
 
-			if(IsValidWeapon(weapon) && !isSentry)
+			if(validWeapon && !isSentry)
 			{
-				if(InfernalEnchantmentDuration[attacker] >= GetGameTime()){
+				if(InfernalEnchantmentDuration[attacker] >= now){
 					Buff infernalDOT; infernalDOT.init("Infernal Flames", "", Buff_InfernalDOT, 1, attacker, 8.0);
 					insertBuff(victim, infernalDOT);
 				}
 				if(damagetype & DMG_SLASH && damagecustom == TF_CUSTOM_BLEEDING){
-					if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", attacker) == 2 && TF2Util_GetWeaponSlot(weapon) == TFWeaponSlot_Melee){
+					if(g_ClientCache[attacker].knockout == 2.0 && weaponSlot == TFWeaponSlot_Melee){
 						damage *= 5;
 					}
 				}
 			}
 		}
-		float bossValue = TF2Attrib_HookValueFloat(0.0, "player_boss_type", victim);
-		switch(bossValue)
+		float bossValue = g_ClientCache[victim].bossType;
+		if(bossValue > 0.0)
 		{
-			case 1.0:
+			int victimHP = GetClientHealth(victim);
+			int victimMaxHP = TF2_GetMaxHealth(victim);
+			switch(bossValue)
 			{
-				if (!TF2_IsPlayerInCondition(victim,TFCond_UberchargedHidden) && GetClientHealth(victim) - damage < TF2_GetMaxHealth(victim) - (TF2_GetMaxHealth(victim)*(0.125*(bossPhase[victim]+1))))//boss phases
+				case 1.0:
 				{
-					damage = GetClientHealth(victim) - (TF2_GetMaxHealth(victim) - (TF2_GetMaxHealth(victim)*(0.125*(bossPhase[victim]+1))));
-					TF2_AddCondition(victim, TFCond_MegaHeal, 1.5, victim);
-					TF2_AddCondition(victim, TFCond_UberchargedHidden, 0.5);
-					TF2_AddCondition(victim, TFCond_RuneHaste, 5.0);
-					TF2_AddCondition(victim, TFCond_KingAura, 5.0);
-					
-					bossPhase[victim]++;
-				}
-			}
-			case 4.0:
-			{
-				if (!TF2_IsPlayerInCondition(victim,TFCond_UberchargedHidden) && GetClientHealth(victim) - damage < TF2_GetMaxHealth(victim) - (TF2_GetMaxHealth(victim)*(0.2*(bossPhase[victim]+1))))//boss phases
-				{
-					damage = GetClientHealth(victim) - (TF2_GetMaxHealth(victim) - (TF2_GetMaxHealth(victim)*(0.2*(bossPhase[victim]+1))));
-					TF2_AddCondition(victim, TFCond_MegaHeal, 5.0, victim);
-					TF2_AddCondition(victim, TFCond_UberchargedHidden, 0.5);
-					TF2_AddCondition(victim, TFCond_RuneAgility, 5.0);
-					
-					//eventually add the vortex tp back thing
-					bossPhase[victim]++;
-				}
-			}
-			case 7.0:
-			{
-				if (!TF2_IsPlayerInCondition(victim,TFCond_UberchargedHidden) && GetClientHealth(victim) - damage < TF2_GetMaxHealth(victim) - (TF2_GetMaxHealth(victim)*(0.5*(bossPhase[victim]+1))))//boss phases
-				{
-					damage = GetClientHealth(victim) - (TF2_GetMaxHealth(victim) - (TF2_GetMaxHealth(victim)*(0.25*(bossPhase[victim]+1))));
-					TF2_AddCondition(victim, TFCond_MegaHeal, 15.0, victim);
-					TF2_AddCondition(victim, TFCond_UberchargedHidden, 1.0);
-					giveDefenseBuff(victim, 6.0);
-					for(int i=1;i<=MaxClients;++i)
+					float threshold = victimMaxHP - (victimMaxHP*(0.125*(bossPhase[victim]+1)));
+					if (victimHP - damage < threshold)//boss phases
 					{
-						if(IsValidClient3(i) && IsOnDifferentTeams(victim,i) && !IsClientObserver(i) && IsPlayerAlive(i))
+						damage = victimHP - threshold;
+						TF2_AddCondition(victim, TFCond_MegaHeal, 1.5, victim);
+						TF2_AddCondition(victim, TFCond_UberchargedHidden, 0.5);
+						TF2_AddCondition(victim, TFCond_RuneHaste, 5.0);
+						TF2_AddCondition(victim, TFCond_KingAura, 5.0);
+						bossPhase[victim]++;
+					}
+				}
+				case 4.0:
+				{
+					float threshold = victimMaxHP - (victimMaxHP*(0.2*(bossPhase[victim]+1)));
+					if (victimHP - damage < threshold)//boss phases
+					{
+						damage = victimHP - threshold;
+						TF2_AddCondition(victim, TFCond_MegaHeal, 5.0, victim);
+						TF2_AddCondition(victim, TFCond_UberchargedHidden, 0.5);
+						TF2_AddCondition(victim, TFCond_RuneAgility, 5.0);
+						bossPhase[victim]++;
+					}
+				}
+				case 7.0:
+				{
+					if (victimHP - damage < victimMaxHP - (victimMaxHP*(0.5*(bossPhase[victim]+1))))//boss phases
+					{
+						damage = victimHP - (victimMaxHP - (victimMaxHP*(0.25*(bossPhase[victim]+1))));
+						TF2_AddCondition(victim, TFCond_MegaHeal, 15.0, victim);
+						TF2_AddCondition(victim, TFCond_UberchargedHidden, 1.0);
+						giveDefenseBuff(victim, 6.0);
+						float fVictimPos[3];
+						GetClientAbsOrigin(victim, fVictimPos);
+						int victimTeam = GetClientTeam(victim);
+						for(int i=1;i<=MaxClients;++i)
 						{
-							float fOrigin[3], fVictimPos[3];
-							GetClientAbsOrigin(i, fOrigin)
-							GetClientAbsOrigin(victim,fVictimPos);
-							if(GetVectorDistance(fOrigin,fVictimPos, true) <= 1000000.0)
+							if(IsValidClient3(i) && GetClientTeam(i) != victimTeam && !IsClientObserver(i) && IsPlayerAlive(i))
 							{
-								int iEntity = CreateEntityByName("tf_projectile_lightningorb");
-								if (IsValidEdict(iEntity)) 
+								float fOrigin[3];
+								GetClientAbsOrigin(i, fOrigin);
+								if(GetVectorDistance(fOrigin,fVictimPos, true) <= 1000000.0)
 								{
-									int iTeam = GetClientTeam(victim)
-									float fAngles[3]
-									SetEntPropEnt(iEntity, Prop_Send, "m_hOwnerEntity", victim);
-
-									SetEntProp(iEntity, Prop_Send, "m_iTeamNum", iTeam, 1);
-									SetEntProp(iEntity, Prop_Send, "m_nSkin", (iTeam-2));
-									SetEntPropEnt(iEntity, Prop_Data, "m_hOwnerEntity", victim);
-									SetEntPropEnt(iEntity, Prop_Send, "m_hLauncher", victim);
-
-									fOrigin[2] += 40.0
-									GetClientEyeAngles(victim,fAngles);
-
-									TeleportEntity(iEntity, fOrigin, fAngles, NULL_VECTOR);
-									DispatchSpawn(iEntity);
-									break;
+									int iEntity = CreateEntityByName("tf_projectile_lightningorb");
+									if (IsValidEdict(iEntity)) 
+									{
+										float fAngles[3];
+										SetEntPropEnt(iEntity, Prop_Send, "m_hOwnerEntity", victim);
+										SetEntProp(iEntity, Prop_Send, "m_iTeamNum", victimTeam, 1);
+										SetEntProp(iEntity, Prop_Send, "m_nSkin", (victimTeam-2));
+										SetEntPropEnt(iEntity, Prop_Data, "m_hOwnerEntity", victim);
+										SetEntPropEnt(iEntity, Prop_Send, "m_hLauncher", victim);
+										fOrigin[2] += 40.0;
+										GetClientEyeAngles(victim,fAngles);
+										TeleportEntity(iEntity, fOrigin, fAngles, NULL_VECTOR);
+										DispatchSpawn(iEntity);
+										break;
+									}
 								}
 							}
 						}
+						bossPhase[victim]++;
 					}
-					bossPhase[victim]++;
 				}
 			}
 		}
@@ -171,28 +182,33 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 		return Plugin_Changed;
 	}
 
-	if(IsValidClient3(attacker) && IsValidClient3(victim))
+	if(validAttacker && IsValidClient3(victim))
 	{
 		applyDamageAffinities(victim, attacker, inflictor, damage, weapon, damagetype, damagecustom);
+		int plunderIdx = FindActiveBuff(attacker, Buff_Plunder, now);
+		float plunderMult = (plunderIdx != -1) ? playerBuffs[attacker][plunderIdx].severity : 1.0;
+		float attackerKO = g_ClientCache[attacker].knockout;
+		float victimInv = g_ClientCache[victim].inverter;
+		int victimHP = GetClientHealth(victim);
+		int victimMaxHP = TF2Util_GetEntityMaxHealth(victim);
 
-		if(IsValidWeapon(weapon)){
+		if(validWeapon){
 			if(attacker != victim){
 				char weaponClassName[64]; 
 				GetEntityClassname(weapon, weaponClassName, sizeof(weaponClassName));
 				if(StrEqual(weaponClassName,"tf_weapon_jar_milk",false))
 				{
-					float inverterPowerup = TF2Attrib_HookValueFloat(0.0, "inverter_powerup", victim);
-					if(inverterPowerup == 1.0){
-						MadmilkDuration[attacker] = GetGameTime()+6.0;
+					if(victimInv == 1.0){
+						MadmilkDuration[attacker] = now+6.0;
 						MadmilkInflictor[attacker] = victim;
 					}
-					else if(inverterPowerup == 2.0){
-						MadmilkDuration[victim] = GetGameTime()+12.0;
+					else if(victimInv == 2.0){
+						MadmilkDuration[victim] = now+12.0;
 						MadmilkInflictor[victim] = victim;
 					}
-					else if(MadmilkDuration[victim] < GetGameTime()+6.0)
+					else if(MadmilkDuration[victim] < now+6.0)
 					{
-						MadmilkDuration[victim] = GetGameTime()+6.0;
+						MadmilkDuration[victim] = now+6.0;
 						MadmilkInflictor[victim] = attacker;
 					}
 				}
@@ -200,31 +216,29 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 				if(MadMilkOnhit != Address_Null)
 				{
 					float value = TF2Attrib_GetValue(MadMilkOnhit);
-
-					float inverterPowerup = TF2Attrib_HookValueFloat(0.0, "inverter_powerup", victim);
-					if(inverterPowerup == 1.0){
-						MadmilkDuration[attacker] = GetGameTime()+value;
+					if(victimInv == 1.0){
+						MadmilkDuration[attacker] = now+value;
 						MadmilkInflictor[attacker] = victim;
 					}
-					else if(inverterPowerup == 2.0){
-						MadmilkDuration[victim] = GetGameTime()+2*value;
+					else if(victimInv == 2.0){
+						MadmilkDuration[victim] = now+2*value;
 						MadmilkInflictor[victim] = victim;
 					}
-					else if(MadmilkDuration[victim] < GetGameTime()+value)
+					else if(MadmilkDuration[victim] < now+value)
 					{
-						MadmilkDuration[victim] = GetGameTime()+value
+						MadmilkDuration[victim] = now+value;
 						MadmilkInflictor[victim] = attacker;
 					}
 				}
 			}
 
-			if(attacker != victim && TF2Attrib_HookValueFloat(0.0, "inverter_powerup", attacker) == 2){
-				if(hasBuffIndex(attacker, Buff_CritMarkedForDeath)){
+			if(attacker != victim && g_ClientCache[attacker].inverter == 2.0){
+				if(FindActiveBuff(attacker, Buff_CritMarkedForDeath, now) != -1){
 					Buff critligma;
 					critligma.init("Marked for Crits", "All hits taken are critical", Buff_CritMarkedForDeath, 1, attacker, 8.0);
 					insertBuff(victim, critligma);
 				}
-				if(MadmilkDuration[attacker] > GetGameTime()){
+				if(MadmilkDuration[attacker] > now){
 					if(MadmilkDuration[victim] > MadmilkDuration[attacker]){
 						MadmilkDuration[victim] = MadmilkDuration[attacker];
 					}
@@ -237,7 +251,9 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 				}
 				float strongestAfterburn = 0.0;
 				int strongestAfterburnDuration = 0;
-				for(int i=0;i < MAX_AFTERBURN_STACKS; ++i){
+				float strongestScore = 0.0;
+				int abCount = g_AfterburnCount[attacker];
+				for(int i = 0; i < abCount; ++i){
 					if(playerAfterburn[attacker][i].remainingTicks <= 0)
 						continue;
 
@@ -245,12 +261,14 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 					if(!IsValidClient3(owner))
 						continue;
 
-					if(playerAfterburn[attacker][i].damage*playerAfterburn[attacker][i].remainingTicks > strongestAfterburn*strongestAfterburnDuration){
+					float score = playerAfterburn[attacker][i].damage * playerAfterburn[attacker][i].remainingTicks;
+					if(score > strongestScore){
+						strongestScore = score;
 						strongestAfterburn = playerAfterburn[attacker][i].damage;
 						strongestAfterburnDuration = playerAfterburn[attacker][i].remainingTicks;
 					}
 				}
-				if(strongestAfterburn*strongestAfterburnDuration > 0){
+				if(strongestScore > 0.0){
 					AfterburnStack strongestStack;
 					strongestStack.damage = strongestAfterburn;
 					strongestStack.remainingTicks = strongestAfterburnDuration;
@@ -262,30 +280,19 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 			Address bleedBuild = TF2Attrib_GetByName(weapon, "sapper damage bonus");
 			if(bleedBuild != Address_Null && !(damagetype & DMG_PREVENT_PHYSICS_FORCE && damagetype & DMG_BURN))//Specifically doesn't apply on afterburn, but works on bleeding DOT.
 			{
-				float bleedAdd = TF2Attrib_GetValue(bleedBuild);
-				if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", attacker) == 2 && TF2Util_GetWeaponSlot(weapon) == TFWeaponSlot_Melee)
-					bleedAdd *= 3;
-
-				if(hasBuffIndex(attacker, Buff_Plunder)){
-					Buff plunderBuff;
-					plunderBuff = playerBuffs[attacker][getBuffInArray(attacker, Buff_Plunder)]
-					bleedAdd *= plunderBuff.severity;
-				}
+				float bleedAdd = TF2Attrib_GetValue(bleedBuild) * plunderMult;
+				if(attackerKO == 2.0 && weaponSlot == TFWeaponSlot_Melee)
+					bleedAdd *= 3.0;
 
 				BleedBuildup[victim] += bleedAdd;
 				checkBleed(victim, attacker, weapon);
 			}
 			float radiationAmount = TF2Attrib_HookValueFloat(0.0, "radiation_buildup_onhit", weapon);
-			if(radiationAmount > 0)
+			if(radiationAmount > 0.0)
 			{
-				if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", attacker) == 2 && TF2Util_GetWeaponSlot(weapon) == TFWeaponSlot_Melee)
-					radiationAmount *= 3;
-
-				if(hasBuffIndex(attacker, Buff_Plunder)){
-					Buff plunderBuff;
-					plunderBuff = playerBuffs[attacker][getBuffInArray(attacker, Buff_Plunder)]
-					radiationAmount *= plunderBuff.severity;
-				}
+				radiationAmount *= plunderMult;
+				if(attackerKO == 2.0 && weaponSlot == TFWeaponSlot_Melee)
+					radiationAmount *= 3.0;
 
 				RadiationBuildup[victim] += radiationAmount;
 				checkRadiation(victim,attacker);
@@ -293,18 +300,14 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 		}
 		if(damagetype == (DMG_RADIATION|DMG_DISSOLVE))//Radiation.
 		{
-			if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", attacker) == 2)
-				damage *= 3;
-			if(hasBuffIndex(attacker, Buff_Plunder)){
-				Buff plunderBuff;
-				plunderBuff = playerBuffs[attacker][getBuffInArray(attacker, Buff_Plunder)]
-				damage *= plunderBuff.severity;
-			}
+			if(attackerKO == 2.0)
+				damage *= 3.0;
+			damage *= plunderMult;
 			RadiationBuildup[victim] += damage;
 			checkRadiation(victim,attacker);
 		}
 
-		if(TF2Attrib_HookValueFloat(0.0, "inverter_powerup", attacker) == 3){
+		if(g_ClientCache[attacker].inverter == 3.0){
 			Buff nullification;
 			nullification.init("Nullification", "No status effects", Buff_Nullification, 1, victim, 2.0);
 			insertBuff(victim, nullification);
@@ -330,41 +333,45 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 
 		ApplyVaccinatorDamageReduction(victim, damagetype, damage, damageForce[0]);
 
-		if(TF2Attrib_HookValueFloat(0.0, "resistance_powerup", victim) == 1 || TF2Attrib_HookValueFloat(0.0, "resistance_powerup", victim) == 3)
+		float vRes = g_ClientCache[victim].resistance;
+		if(vRes == 1.0 || vRes == 3.0)
 			damage *= ConsumePierce(0.5, damageForce[0]);
 
-		if(TF2Attrib_HookValueFloat(0.0, "revenge_powerup", victim) == 1)
+		if(g_ClientCache[victim].revenge == 1.0)
 			damage *= ConsumePierce(0.8, damageForce[0]);
 
-		if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", victim) == 1)
+		float vKO = g_ClientCache[victim].knockout;
+		if(vKO == 1.0)
 			damage *= ConsumePierce(0.8, damageForce[0]);
-		else if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", victim) == 2)
+		else if(vKO == 2.0)
 			damage *= ConsumePierce(0.66, damageForce[0]);
 
-		if(TF2Attrib_HookValueFloat(0.0, "king_powerup", victim) == 1)
+		float vKing = g_ClientCache[victim].king;
+		if(vKing == 1.0)
 			damage *= ConsumePierce(0.8, damageForce[0]);
-		else if(TF2Attrib_HookValueFloat(0.0, "king_powerup", victim) == 3)
+		else if(vKing == 3.0)
 			damage *= ConsumePierce(0.66, damageForce[0]);
 		
-		if(TF2Attrib_HookValueFloat(0.0, "supernova_powerup", victim) == 1)
+		if(g_ClientCache[victim].supernova == 1.0)
 			damage *= ConsumePierce(0.8, damageForce[0]);
 
-		if(TF2Attrib_HookValueFloat(0.0, "inverter_powerup", victim) == 1)
+		if(victimInv == 1.0)
 			damage *= ConsumePierce(0.8, damageForce[0]);
-		else if(TF2Attrib_HookValueFloat(0.0, "inverter_powerup", victim) == 2)
+		else if(victimInv == 2.0)
 			damage *= ConsumePierce(0.66, damageForce[0]);
 
-		if(TF2Attrib_HookValueFloat(0.0, "regeneration_powerup", victim) == 1)
+		if(g_ClientCache[victim].regeneration == 1.0)
 			damage *= ConsumePierce(0.75, damageForce[0]);
 
-		if(TF2Attrib_HookValueFloat(0.0, "vampire_powerup", victim) == 1 || TF2Attrib_HookValueFloat(0.0, "vampire_powerup", victim) == 3)
+		float vVamp = g_ClientCache[victim].vampire;
+		if(vVamp == 1.0 || vVamp == 3.0)
 			damage *= ConsumePierce(0.75, damageForce[0]);
 
-		//This is actually valid.
-		if(1.0 <= TF2Attrib_HookValueFloat(0.0, "plague_powerup", victim) <= 2.0)
+		float vPlague = g_ClientCache[victim].plague;
+		if(1.0 <= vPlague && vPlague <= 2.0)
 			damage *= ConsumePierce(0.75, damageForce[0]);
 
-		if(hasBuffIndex(attacker, Buff_Plagued))
+		if(FindActiveBuff(attacker, Buff_Plagued, now) != -1)
 			damage *= 0.5;
 		
 		int championIndex = getBuffInArray(attacker, Buff_ChampionMark);
@@ -372,25 +379,26 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 			damage *= ConsumePierce(0.66, damageForce[0]);
 		}
 
-		if(TF2Attrib_HookValueFloat(0.0, "juggernaut_powerup", victim) == 1){
-			if(damage >= GetClientHealth(victim) * 0.5){
+		float vJug = g_ClientCache[victim].juggernaut;
+		if(vJug == 1.0){
+			if(damage >= victimHP * 0.5){
 				damage *= ConsumePierce(0.66, damageForce[0]);
 			}
 			RecoupStack newStack;
-			newStack.expireTime = GetGameTime() + 5.0;
+			newStack.expireTime = now + 5.0;
 			newStack.hpPerTick = damage*TICKINTERVAL*0.5*0.2;
 			insertRecoup(victim, newStack);
 		}
-		else if(TF2Attrib_HookValueFloat(0.0, "juggernaut_powerup", victim) == 3){
-			float missingHealth = float(TF2Util_GetEntityMaxHealth(victim) - GetClientHealth(victim));
+		else if(vJug == 3.0 && victimMaxHP > 0){
+			float missingHealth = float(victimMaxHP - victimHP);
 			if(missingHealth > 0){
-				float damageRatio = damage/float(TF2Util_GetEntityMaxHealth(victim))
+				float damageRatio = damage/float(victimMaxHP);
 				float defianceHeal = 0.12 * missingHealth;
 				if(damageRatio > 0){
 					defianceHeal *= 1.0 + damageRatio * 0.5;
 				}
 				RecoupStack newStack;
-				newStack.expireTime = GetGameTime() + 5.0;
+				newStack.expireTime = now + 5.0;
 				newStack.hpPerTick = defianceHeal*TICKINTERVAL*0.2;
 				insertRecoup(victim, newStack);
 			}
@@ -418,26 +426,28 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 		//Prevent piercing damage from being guardian'd
 		int VictimCWeapon = GetEntPropEnt(victim, Prop_Send, "m_hActiveWeapon");
 		if(IsValidWeapon(VictimCWeapon)){
-			damage *= ConsumePierce(TF2Attrib_HookValueFloat(1.0, "damage_taken_multiplier_when_active", VictimCWeapon), damageForce[0]);
+			float dmgTakenActive = TF2Attrib_HookValueFloat(1.0, "damage_taken_multiplier_when_active", VictimCWeapon);
+			if(dmgTakenActive != 1.0)
+				damage *= ConsumePierce(dmgTakenActive, damageForce[0]);
 
-			if(HasEntProp(VictimCWeapon, Prop_Send, "m_hHealingTarget") && miniCritStatusVictim[victim] < GetGameTime()){
+			if(HasEntProp(VictimCWeapon, Prop_Send, "m_hHealingTarget") && miniCritStatusVictim[victim] < now){
 				if(TF2Attrib_HookValueFloat(0.0, "escape plan healing", VictimCWeapon)){
 					int healingTarget = GetEntPropEnt(VictimCWeapon, Prop_Send, "m_hHealingTarget");
 					if(IsValidClient3(healingTarget)){
 						int medicHealth = GetClientHealth(victim);
-						int patientHealth = GetClientHealth(victim);
+						int patientHealth = GetClientHealth(healingTarget);
 						if(patientHealth > medicHealth && medicHealth - damage <= 10.0){
 							SetEntityHealth(victim, patientHealth);
 							SetEntityHealth(healingTarget, medicHealth);
-							miniCritStatusVictim[victim] = GetGameTime() + 10.0;
+							miniCritStatusVictim[victim] = now + 10.0;
 							damage *= 0.25;
 						}
 					}
 				}
 			}
 			float teamTacticsRatio = TF2Attrib_HookValueFloat(0.0, "savior_sacrifice_attribute", VictimCWeapon);
-			if(teamTacticsRatio > 0.0){
-				float ratio = damage / TF2Util_GetEntityMaxHealth(victim);
+			if(teamTacticsRatio > 0.0 && victimMaxHP > 0){
+				float ratio = damage / victimMaxHP;
 				if(ratio > 1.0)
 					ratio = 1.0;
 
@@ -447,29 +457,24 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 			}
 		}
 
-		if(IsValidWeapon(weapon)){
+		if(validWeapon){
 			if(damagecustom == TF_CUSTOM_HEADSHOT){
 				float chargeAfterShot = GetAttribute(weapon, "mult sniper charge after headshot", 0.0);
 				if(chargeAfterShot > 0.0)
 					savedCharge[attacker] = chargeAfterShot;
 			}
 
-			float fireworksChance = TF2Attrib_HookValueFloat(0.0, "fireworks_chance", weapon)
-			if(fireworksChance*damage/TF2Util_GetEntityMaxHealth(victim) >= GetRandomFloat() && !(damagetype & DMG_IGNOREHOOK)){
-				SDKHooks_TakeDamage(victim, attacker, attacker, 1.0*GetClientHealth(victim), DMG_PREVENT_PHYSICS_FORCE|DMG_PIERCING|DMG_IGNOREHOOK);
+			float fireworksChance = TF2Attrib_HookValueFloat(0.0, "fireworks_chance", weapon);
+			if(fireworksChance > 0.0 && !(damagetype & DMG_IGNOREHOOK) && victimMaxHP > 0 && fireworksChance*damage/victimMaxHP >= GetRandomFloat()){
+				SDKHooks_TakeDamage(victim, attacker, attacker, 1.0*victimHP, DMG_PREVENT_PHYSICS_FORCE|DMG_PIERCING|DMG_IGNOREHOOK);
 				EmitSoundToAll(DetonatorExplosionSound, victim);
 			}
-			if(!(damagetype & DMG_PIERCING)){ //Make sure it isn't piercing damage...
+			if(!(damagetype & DMG_PIERCING) && victimMaxHP > 0){ //Make sure it isn't piercing damage...
 				float freezeRatio = TF2Attrib_HookValueFloat(0.0, "damage_causes_freeze", weapon);
-				if(freezeRatio > 0){
-					float frostIncrease = 100.0*freezeRatio*damage/TF2Util_GetEntityMaxHealth(victim);
-					if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", attacker) == 2 && TF2Util_GetWeaponSlot(weapon) == TFWeaponSlot_Melee)
+				if(freezeRatio > 0.0){
+					float frostIncrease = 100.0*freezeRatio*damage/victimMaxHP * plunderMult;
+					if(attackerKO == 2.0 && weaponSlot == TFWeaponSlot_Melee)
 						frostIncrease *= 2.0;
-					if(hasBuffIndex(attacker, Buff_Plunder)){
-						Buff plunderBuff;
-						plunderBuff = playerBuffs[attacker][getBuffInArray(attacker, Buff_Plunder)]
-						frostIncrease *= plunderBuff.severity;
-					}
 					
 					FreezeBuildup[victim] += frostIncrease;
 					checkFreeze(victim, attacker);
@@ -477,56 +482,53 @@ public Action:OnTakeDamageAlive(victim, &attacker, &inflictor, float &damage, &d
 			}
 			
 			float concussionRatio = TF2Attrib_HookValueFloat(0.0, "concussion_buildup_ratio", weapon);
-			if(TF2Util_GetWeaponSlot(weapon) == TFWeaponSlot_Melee && 
+			if(weaponSlot == TFWeaponSlot_Melee && 
 				TF2Attrib_HookValueFloat(0.0, "knockout_powerup", weapon) == 1){
 					concussionRatio += 175.0;
 			}
 
-			if(concussionRatio > 0.0){
-				float buildupIncrease = damage/TF2_GetMaxHealth(victim)*concussionRatio;
-				
-				if(hasBuffIndex(attacker, Buff_Plunder)){
-					Buff plunderBuff;
-					plunderBuff = playerBuffs[attacker][getBuffInArray(attacker, Buff_Plunder)]
-					buildupIncrease *= plunderBuff.severity;
-				}
+			if(concussionRatio > 0.0 && victimMaxHP > 0){
+				float buildupIncrease = damage/victimMaxHP*concussionRatio * plunderMult;
 
 				ConcussionBuildup[victim] += buildupIncrease;
 				if(ConcussionBuildup[victim] >= 100.0)
 				{
 					ConcussionBuildup[victim] = 0.0;
-					if(TF2Attrib_HookValueFloat(0.0, "inverter_powerup", victim) == 1){
+					if(victimInv == 1.0){
 						TF2_AddCondition(victim, TFCond_MegaHeal, 10.0, victim);
 						giveDefenseBuff(victim, 10.0);
 					}else{
-						miniCritStatusVictim[victim] = GetGameTime()+10.0;
+						miniCritStatusVictim[victim] = now+10.0;
 						TF2_StunPlayer(victim, 1.0, 1.0, TF_STUNFLAGS_NORMALBONK, attacker);
 					}
 				}
 			}
 
-			if(TF2Attrib_HookValueFloat(0.0, "king_powerup", attacker) == 3){
+			if(g_ClientCache[attacker].king == 3.0){
 				Buff championAffliction;
 				championAffliction.init("Champion's Mark", "You take +20 DPS", Buff_ChampionMark, 1, attacker, 10.0, 20.0*TF2_GetDPSModifiers(attacker, weapon));
 				insertBuff(victim, championAffliction);
 			}
 		}
 
-		if(hasBuffIndex(victim, Buff_Bruised) && !(damagetype & DMG_PIERCING) && !(damagetype & DMG_IGNOREHOOK)){
-			int bruisedInflictor = playerBuffs[victim][getBuffInArray(victim, Buff_Bruised)].inflictor;
-			if(IsValidClient3(bruisedInflictor)){
-				float bruisedDamage = damage;
-				if(!(damagetype & DMG_CRIT)){
-					bruisedDamage *= 2.25;
-				}
+		if(!(damagetype & DMG_PIERCING) && !(damagetype & DMG_IGNOREHOOK) && victimMaxHP > 0){
+			int bruisedIdx = FindActiveBuff(victim, Buff_Bruised, now);
+			if(bruisedIdx != -1){
+				int bruisedInflictor = playerBuffs[victim][bruisedIdx].inflictor;
+				if(IsValidClient3(bruisedInflictor)){
+					float bruisedDamage = damage;
+					if(!(damagetype & DMG_CRIT)){
+						bruisedDamage *= 2.25;
+					}
 
-				if(damage >= TF2Util_GetEntityMaxHealth(victim) * 0.4){
-					SDKHooks_TakeDamage(victim, bruisedInflictor, bruisedInflictor, 1.0*GetClientHealth(victim), DMG_PREVENT_PHYSICS_FORCE|DMG_IGNOREHOOK|DMG_PIERCING)
-				}
-				else if((GetClientHealth(victim) - bruisedDamage)/TF2Util_GetEntityMaxHealth(victim) <= 0.25){
-					critStatus[victim] = true;
-					damage = bruisedDamage;
-					SDKHooks_TakeDamage(victim, bruisedInflictor, bruisedInflictor, 0.25*TF2Util_GetEntityMaxHealth(victim), DMG_PREVENT_PHYSICS_FORCE|DMG_IGNOREHOOK|DMG_PIERCING)
+					if(damage >= victimMaxHP * 0.4){
+						SDKHooks_TakeDamage(victim, bruisedInflictor, bruisedInflictor, 1.0*victimHP, DMG_PREVENT_PHYSICS_FORCE|DMG_IGNOREHOOK|DMG_PIERCING);
+					}
+					else if((victimHP - bruisedDamage)/victimMaxHP <= 0.25){
+						critStatus[victim] = true;
+						damage = bruisedDamage;
+						SDKHooks_TakeDamage(victim, bruisedInflictor, bruisedInflictor, 0.25*victimMaxHP, DMG_PREVENT_PHYSICS_FORCE|DMG_IGNOREHOOK|DMG_PIERCING);
+					}
 				}
 			}
 		}
@@ -541,6 +543,9 @@ public Action TF2_OnTakeDamage(int victim, int &attacker, int &inflictor, float 
 		int &damagetype, int &weapon, float damageForce[3], float damagePosition[3],
 		int damagecustom, CritType &critType)
 {
+	if(damage <= 0.0)
+		return Plugin_Continue;
+
 	float originalDamage = damage;
 	CritType originalCrit = critType;
 	if(!IsValidClient3(attacker))
@@ -550,7 +555,8 @@ public Action TF2_OnTakeDamage(int victim, int &attacker, int &inflictor, float 
 	if(!IsValidClient3(attacker))
 		return Plugin_Continue;
 
-	if(hasBuffIndex(victim, Buff_CritMarkedForDeath)){
+	float now = GetGameTime();
+	if(FindActiveBuff(victim, Buff_CritMarkedForDeath, now) != -1){
 		critType = CritType_Crit;
 	}
 
@@ -570,13 +576,12 @@ public Action TF2_OnTakeDamage(int victim, int &attacker, int &inflictor, float 
 				float backstabRadiation = TF2Attrib_HookValueFloat(0.0, "backstab_radiation_buildup", weapon);
 				if(backstabRadiation > 0.0)
 				{
-					if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", attacker) == 2)
-						backstabRadiation *= 3;
+					if(g_ClientCache[attacker].knockout == 2.0)
+						backstabRadiation *= 3.0;
 
-					if(hasBuffIndex(attacker, Buff_Plunder)){
-						Buff plunderBuff;
-						plunderBuff = playerBuffs[attacker][getBuffInArray(attacker, Buff_Plunder)]
-						backstabRadiation *= plunderBuff.severity;
+					int plunderIdx = FindActiveBuff(attacker, Buff_Plunder, now);
+					if(plunderIdx != -1){
+						backstabRadiation *= playerBuffs[attacker][plunderIdx].severity;
 					}
 
 					RadiationBuildup[victim] += backstabRadiation;
@@ -610,17 +615,18 @@ public Action TF2_OnTakeDamage(int victim, int &attacker, int &inflictor, float 
 
 	if(IsValidWeapon(weapon)){
 		if(TF2Util_GetWeaponSlot(weapon) == TFWeaponSlot_Melee){
-			if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", attacker) == 1){
+			float attackerKO = g_ClientCache[attacker].knockout;
+			if(attackerKO == 1.0){
 				damage *= 1.75;
 			}
-			else if(TF2Attrib_HookValueFloat(0.0, "knockout_powerup", attacker) == 3 && !isTagged[attacker][victim]){
+			else if(attackerKO == 3.0 && !isTagged[attacker][victim]){
 				damage *= 4.0;
 				critType = CritType_Crit;
 				isTagged[attacker][victim] = true;
 			}
 		}
 
-		if(IsValidEntity(inflictor)) {
+		if(inflictor > MaxClients && IsValidEntity(inflictor)) {
 			char classname[32];
 			GetEdictClassname(inflictor, classname, sizeof(classname));
 			if(StrEqual("tf_projectile_sentryrocket", classname)){
@@ -650,7 +656,7 @@ public Action TF2_OnTakeDamage(int victim, int &attacker, int &inflictor, float 
 		}
 	}
 
-	if(hasBuffIndex(victim, Buff_Stronghold) || TF2Attrib_HookValueFloat(0.0, "resistance_powerup", victim) == 1){
+	if(g_ClientCache[victim].resistance == 1.0 || FindActiveBuff(victim, Buff_Stronghold, now) != -1){
 		critType = CritType_None;
 	}
 	if(originalDamage != damage || originalCrit != critType)
@@ -659,7 +665,12 @@ public Action TF2_OnTakeDamage(int victim, int &attacker, int &inflictor, float 
 }
 
 public Action TF2_OnTakeDamageModifyRules(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3], int damagecustom, CritType &critType){
+	if(damage <= 0.0)
+		return Plugin_Continue;
 	if(0 < victim <= MaxClients && 0 < attacker <= MaxClients){
+		if(critType == CritType_None && !miniCritStatus[victim])
+			return Plugin_Continue;
+
 		float critNullify = TF2Attrib_HookValueFloat(0.0, "critical_block_rating", victim);
 		float critRating = 0.0; 
 		float critMod = 1.0;
@@ -706,6 +717,9 @@ public Action TF2_OnTakeDamageModifyRules(int victim, int &attacker, int &inflic
 
 public Action OnTakeDamage(victim, &attacker, &inflictor, float &damage, &damagetype, &weapon, float damageForce[3], float damagePosition[3], damagecustom)
 {
+	if(damage <= 0.0)
+		return Plugin_Continue;
+
 	//Lets do a sneaky & replace one of the variables with ours.
 	damageForce = {0.0, 0.0, 0.0};
 
@@ -714,8 +728,9 @@ public Action OnTakeDamage(victim, &attacker, &inflictor, float &damage, &damage
 			damageForce[0] += TF2Attrib_HookValueFloat(0.0, "dmg_dr_penetration", weapon);
 		}
 
-		if(hasBuffIndex(attacker, Buff_PiercingBuff)){
-			damageForce[0] += playerBuffs[attacker][getBuffInArray(attacker, Buff_PiercingBuff)].severity;
+		int pierceIdx = FindActiveBuff(attacker, Buff_PiercingBuff, GetGameTime());
+		if(pierceIdx != -1){
+			damageForce[0] += playerBuffs[attacker][pierceIdx].severity;
 		}
 		
 		if(!(damagetype & DMG_IGNOREHOOK)){
@@ -765,6 +780,8 @@ public Action OnTakeDamage(victim, &attacker, &inflictor, float &damage, &damage
 }
 public Action:OnTakeDamagePre_Tank(victim, &attacker, &inflictor, float &damage, &damagetype, &weapon, float damageForce[3], float damagePosition[3], damagecustom) 
 {
+	if(damage <= 0.0)
+		return Plugin_Continue;
 	if(IsValidEdict(victim) && IsValidClient3(attacker))
 	{
 		if(IsValidWeapon(weapon))
@@ -842,6 +859,8 @@ public Action:OnTakeDamagePre_Sapper(victim, &attacker, &inflictor, float &damag
 
 public Action:OnTakeDamagePre_Sentry(victim, &attacker, &inflictor, float &damage, &damagetype, &weapon, float damageForce[3], float damagePosition[3], damagecustom) 
 {
+	if(damage <= 0.0)
+		return Plugin_Continue;
 	damageForce = {0.0, 0.0, 0.0};
 	if(IsValidWeapon(weapon))
 		damageForce[0] = TF2Attrib_HookValueFloat(0.0, "dmg_dr_penetration", weapon);
@@ -884,7 +903,7 @@ public Action:OnTakeDamagePre_Sentry(victim, &attacker, &inflictor, float &damag
 			damage = genericPlayerDamageModification(victim, attacker, inflictor, damage, weapon, damagetype, damagecustom);
 			if(IsValidWeapon(weapon))
 			{
-				if(TF2Util_GetWeaponSlot(weapon) == TFWeaponSlot_Melee && TF2Attrib_HookValueFloat(0.0, "knockout powerup", attacker) == 1)
+				if(TF2Util_GetWeaponSlot(weapon) == TFWeaponSlot_Melee && g_ClientCache[attacker].knockout == 1.0)
 					damage *= 1.35;
 				
 				if(weaponFireRate[weapon] > TICKRATE)
@@ -946,6 +965,8 @@ public Action:OnTakeDamagePre_Sentry(victim, &attacker, &inflictor, float &damag
 }
 public Action OnTakeDamage_MedicShield(victim, &attacker, &inflictor, float &damage, &damagetype, &weapon, float damageForce[3], float damagePosition[3], damagecustom)
 {
+	if(damage <= 0.0)
+		return Plugin_Continue;
 	damageForce = {0.0, 0.0, 0.0};
 	if(IsValidWeapon(weapon))
 		damageForce[0] = TF2Attrib_HookValueFloat(0.0, "dmg_dr_penetration", weapon);
@@ -993,7 +1014,8 @@ public Action OnTakeDamage_MedicShield(victim, &attacker, &inflictor, float &dam
 	return Plugin_Changed;
 }
 public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage, weapon, float damageForce[3], damagetype, damagecustom){
-	float strengthPowerupValue = TF2Attrib_HookValueFloat(0.0, "strength_powerup", attacker);
+	float now = GetGameTime();
+	float strengthPowerupValue = g_ClientCache[attacker].strength;
 	if(strengthPowerupValue == 1.0){
 		damage *= 2.0;
 	}
@@ -1002,12 +1024,13 @@ public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage,
 		insertBuff(victim, finisherDebuff);
 	}
 
-	if(RageActive[attacker] == true && TF2Attrib_HookValueFloat(0.0, "revenge_powerup", attacker) == 1)
+	float attackerRevenge = g_ClientCache[attacker].revenge;
+	if(RageActive[attacker] == true && attackerRevenge == 1.0)
 		damage *= 1.5;
-	if(TF2Attrib_HookValueFloat(0.0, "revenge_powerup", attacker) == 2)
+	else if(attackerRevenge == 2.0)
 		damage *= 1 + RageBuildup[attacker]*0.5;
 	
-	if(TF2Attrib_HookValueFloat(0.0, "precision_powerup", attacker) == 1)
+	if(g_ClientCache[attacker].precision == 1.0)
 		damage *= 1.35;
 		
 	if(IsValidEntity(inflictor) && isAimlessProjectile[inflictor]){
@@ -1015,27 +1038,24 @@ public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage,
 		GetEntPropVector(victim, Prop_Data, "m_vecOrigin", victimPosition); 
 		float projectilePosition[3];
 		GetEntPropVector(inflictor, Prop_Data, "m_vecOrigin", projectilePosition); 
-		float distance = GetVectorDistance(victimPosition, projectilePosition);
-		if(distance <= 60)
-			distance = 0.0;
-		
-		if(distance <= 250){
-			damage *= 1+3*((250-distance)/250);
+		float distSq = GetVectorDistance(victimPosition, projectilePosition, true);
+		if(distSq <= 62500.0){
+			float distance = (distSq <= 3600.0) ? 0.0 : SquareRoot(distSq);
+			damage *= 1.0 + 3.0 * ((250.0 - distance) / 250.0);
 		}
 	}
 
 	if(IsValidClient3(tagTeamTarget[attacker])){
-		if(isTagged[tagTeamTarget[attacker]][victim]){
-			if(TF2Attrib_HookValueFloat(0.0, "king_powerup", attacker) == 2)
-				damage *= 1.75
+		if(isTagged[tagTeamTarget[attacker]][victim] && g_ClientCache[attacker].king == 2.0){
+			damage *= 1.75;
 		}
 	}
-	else if(hasBuffIndex(attacker, Buff_TagTeam)) {
-		Buff tagTeamBuff;
-		tagTeamBuff = playerBuffs[attacker][getBuffInArray(attacker, Buff_TagTeam)]
-		if(isTagged[tagTeamBuff.inflictor][victim]){
-			if(TF2Attrib_HookValueFloat(0.0, "king_powerup", tagTeamBuff.inflictor) == 2)
-				damage *= 1.75
+	else{
+		int tagIdx = FindActiveBuff(attacker, Buff_TagTeam, now);
+		if(tagIdx != -1){
+			int tagInflictor = playerBuffs[attacker][tagIdx].inflictor;
+			if(isTagged[tagInflictor][victim] && g_ClientCache[tagInflictor].king == 2.0)
+				damage *= 1.75;
 		}
 	}
 
@@ -1043,7 +1063,7 @@ public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage,
 	GetEntPropVector(attacker, Prop_Data, "m_vecAbsVelocity", velocity);
 
 	if(velocity[2] < -400.0){
-		if(TF2Attrib_HookValueFloat(0.0, "agility_powerup", attacker) == 2){
+		if(g_ClientCache[attacker].agility == 2.0){
 			damage *= 1.0 + (-velocity[2]-400.0)*0.001;
 		}
 		if(IsValidWeapon(weapon)){
@@ -1056,44 +1076,37 @@ public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage,
 
 	//Guardian
 	if(!(damagetype & DMG_REFLECT)){
-		int guardian = -1;
-		float guardianPercentage;
-		float victimPos[3];
-		GetClientAbsOrigin(victim, victimPos);
-		for(int i = 1; i <= MaxClients; ++i)
+		int victimTeam = GetClientTeam(victim);
+		if(victimTeam >= 0 && victimTeam < 4 && g_GuardianCount[victimTeam] > 0)
 		{
-			if(!IsValidClient3(i))
-				continue;
-			if(!IsPlayerAlive(i))
-				continue;
-			if(GetClientTeam(i) != GetClientTeam(victim))
-				continue;
-			if(i == victim)
-				continue;
-
-			float guardianPos[3];
-			GetClientEyePosition(i,guardianPos);
-			// 1400 HU Radius
-			if(GetVectorDistance(victimPos,guardianPos, true) < 1960000)
+			int guardian = -1;
+			float guardianPercentage = 0.0;
+			float victimPos[3];
+			GetClientAbsOrigin(victim, victimPos);
+			for(int i = 1; i <= MaxClients; ++i)
 			{
-				int guardianWeapon = GetEntPropEnt(i, Prop_Send, "m_hActiveWeapon");
-				if(IsValidWeapon(guardianWeapon)){
-					float redirect = TF2Attrib_HookValueFloat(0.0, "redirect_teammate_damage_taken", i);
-					if(redirect > 0.0){
-						if(redirect > guardianPercentage){
-							guardian = i;
-							guardianPercentage = redirect;
-						}
-					}
+				if(i == victim || g_ClientCache[i].guardianRedirect <= guardianPercentage)
+					continue;
+				if(!IsValidClient3(i) || !IsPlayerAlive(i) || GetClientTeam(i) != victimTeam)
+					continue;
+
+				float guardianPos[3];
+				GetClientEyePosition(i, guardianPos);
+				// 1400 HU Radius
+				if(GetVectorDistance(victimPos, guardianPos, true) < 1960000.0)
+				{
+					guardian = i;
+					guardianPercentage = g_ClientCache[i].guardianRedirect;
 				}
 			}
-		}
-		if(IsValidClient3(guardian)){
-			SDKHooks_TakeDamage(guardian, attacker, attacker, damage*guardianPercentage,DMG_PREVENT_PHYSICS_FORCE|DMG_REFLECT|DMG_IGNOREHOOK,_,_,_,false);
-			damage *= ConsumePierce((1-guardianPercentage), damageForce[0]);
+			if(IsValidClient3(guardian)){
+				SDKHooks_TakeDamage(guardian, attacker, attacker, damage*guardianPercentage,DMG_PREVENT_PHYSICS_FORCE|DMG_REFLECT|DMG_IGNOREHOOK,_,_,_,false);
+				damage *= ConsumePierce((1-guardianPercentage), damageForce[0]);
+			}
 		}
 
-		if(TF2Attrib_HookValueFloat(0.0, "supernova_powerup", attacker) == 1.0)
+		float attackerSupernova = g_ClientCache[attacker].supernova;
+		if(attackerSupernova == 1.0)
 		{
 			if(damagetype & DMG_BLAST || hasSupernovaSplashed[attacker])
 			{
@@ -1105,42 +1118,21 @@ public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage,
 				float victimPosition[3];
 				GetEntPropVector(victim, Prop_Data, "m_vecOrigin", victimPosition); 
 				
-				EntityExplosion(attacker, damage, 300.0,victimPosition,_,weaponArtParticle[attacker] <= GetGameTime() ? true : false, victim, weaponArtParticle[attacker] <= GetGameTime() ? 0.8 : 0.0, DMG_BLAST|DMG_REFLECT,weapon, 0.5);
+				bool showParticle = (weaponArtParticle[attacker] <= now);
+				EntityExplosion(attacker, damage, 300.0, victimPosition, _, showParticle, victim, showParticle ? 0.8 : 0.0, DMG_BLAST|DMG_REFLECT, weapon, 0.5);
 				hasSupernovaSplashed[attacker] = true;
-				//PARTICLES
-				if(weaponArtParticle[attacker] <= GetGameTime())
+				if(showParticle)
 				{
-					int iPart1 = CreateEntityByName("info_particle_system");
-					int iPart2 = CreateEntityByName("info_particle_system");
-
-					if (IsValidEdict(iPart1) && IsValidEdict(iPart2))
-					{
-						char particleName[32];
-						particleName = GetClientTeam(attacker) == 2 ? "powerup_supernova_strike_red" : "powerup_supernova_strike_blue";
-						
-						float clientPos[3], clientAng[3];
-						GetClientEyePosition(attacker, clientPos);
-						GetClientEyeAngles(attacker,clientAng);
-						
-						char szCtrlParti[32];
-						Format(szCtrlParti, sizeof(szCtrlParti), "tf2ctrlpart%i", iPart2);
-						DispatchKeyValue(iPart2, "targetname", szCtrlParti);
-						DispatchKeyValue(iPart1, "effect_name", particleName);
-						DispatchKeyValue(iPart1, "cpoint1", szCtrlParti);
-						DispatchSpawn(iPart1);
-						TeleportEntity(iPart1, clientPos, clientAng, NULL_VECTOR);
-						TeleportEntity(iPart2, victimPosition, NULL_VECTOR, NULL_VECTOR);
-						ActivateEntity(iPart1);
-						AcceptEntityInput(iPart1, "Start");
-						
-						CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart1));
-						CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart2));
-					}
-					weaponArtParticle[attacker] = GetGameTime()+1.0;
+					char particleName[32];
+					particleName = GetClientTeam(attacker) == 2 ? "powerup_supernova_strike_red" : "powerup_supernova_strike_blue";
+					float clientPos[3];
+					GetClientEyePosition(attacker, clientPos);
+					SpawnBulletTracer(clientPos, victimPosition, particleName);
+					weaponArtParticle[attacker] = now + 1.0;
 				}
 			}
 		}
-		if((TF2Attrib_HookValueFloat(0.0, "supernova_powerup", attacker) == 3 || damagetype & DMG_SHOCK) && !hasSupernovaSplashed[attacker]){
+		if((attackerSupernova == 3.0 || damagetype & DMG_SHOCK) && !hasSupernovaSplashed[attacker]){
 			int team = GetClientTeam(attacker);
 			float arcDamage = damage * 0.75;
 			for(int i = 1;i<=MaxClients;++i){
@@ -1173,7 +1165,7 @@ public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage,
 				SDKHooks_TakeDamage(victim,playerBuffs[victim][championIndex].inflictor,playerBuffs[victim][championIndex].inflictor,playerBuffs[victim][championIndex].severity / TF2_GetFireRate(attacker,weapon,0.8),DMG_REFLECT|DMG_DISSOLVE|DMG_IGNOREHOOK,_,_,_,false);
 			}
 
-			float chainLightningAttribute = GetAttribute(weapon, "chain lightning meter on hit", 0.0)
+			float chainLightningAttribute = GetAttribute(weapon, "chain lightning meter on hit", 0.0);
 			if(chainLightningAttribute){
 				chainLightningAbilityCharge[attacker] += chainLightningAttribute;
 				if(chainLightningAbilityCharge[attacker] >= 100.0){
@@ -1181,48 +1173,29 @@ public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage,
 					bool isBounced[MAXPLAYERS+1];
 					int lastBouncedTarget = attacker;
 					float lastBouncedPosition[3];
-					GetClientEyePosition(lastBouncedTarget, lastBouncedPosition)
+					GetClientEyePosition(lastBouncedTarget, lastBouncedPosition);
 					LastCharge[attacker] = 0.0;
-					int i = 0
+					int i = 0;
 					int maxBounces = 6;
+					int attackerTeam = GetClientTeam(attacker);
+					char particleName[32];
+					particleName = (attackerTeam == 2) ? "dxhr_sniper_rail_red" : "dxhr_sniper_rail_blue";
+					float chainDmg = 100.0 * TF2_GetDamageModifiers(attacker, weapon);
 					for(int target=1;target<=MaxClients && i < maxBounces;target++)
 					{
-						if(!IsValidClient3(target)) {continue;}
-						if(!IsPlayerAlive(target)) {continue;}
-						if(!IsOnDifferentTeams(target,attacker)) {continue;}
-						if(isBounced[target]) {continue;}
+						if(!IsValidClient3(target) || !IsPlayerAlive(target) || GetClientTeam(target) == attackerTeam || isBounced[target])
+							continue;
 
 						float VictimPos[3]; 
 						GetClientEyePosition(target, VictimPos); 
 						if(!IsAbleToSee(lastBouncedTarget, target)) continue;
 
 						isBounced[target] = true;
-						GetClientEyePosition(lastBouncedTarget, lastBouncedPosition)
-						lastBouncedTarget = target
-						int iPart1 = CreateEntityByName("info_particle_system");
-						int iPart2 = CreateEntityByName("info_particle_system");
-
-						if (IsValidEdict(iPart1) && IsValidEdict(iPart2))
-						{
-							char szCtrlParti[32];
-							char particleName[32];
-							particleName = GetClientTeam(attacker) == 2 ? "dxhr_sniper_rail_red" : "dxhr_sniper_rail_blue";
-							Format(szCtrlParti, sizeof(szCtrlParti), "tf2ctrlpart%i", iPart2);
-							DispatchKeyValue(iPart2, "targetname", szCtrlParti);
-
-							DispatchKeyValue(iPart1, "effect_name", particleName);
-							DispatchKeyValue(iPart1, "cpoint1", szCtrlParti);
-							DispatchSpawn(iPart1);
-							TeleportEntity(iPart1, lastBouncedPosition, NULL_VECTOR, NULL_VECTOR);
-							TeleportEntity(iPart2, VictimPos, NULL_VECTOR, NULL_VECTOR);
-							ActivateEntity(iPart1);
-							AcceptEntityInput(iPart1, "Start");
-							
-							CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart1));
-							CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart2));
-						}
-						SDKHooks_TakeDamage(target,attacker,attacker,100.0*TF2_GetDamageModifiers(attacker, weapon),DMG_REFLECT|DMG_IGNOREHOOK,_,_,_,false)
-						++i
+						SpawnBulletTracer(lastBouncedPosition, VictimPos, particleName);
+						lastBouncedPosition = VictimPos;
+						lastBouncedTarget = target;
+						SDKHooks_TakeDamage(target,attacker,attacker,chainDmg,DMG_REFLECT|DMG_IGNOREHOOK,_,_,_,false);
+						++i;
 					}
 				}
 			}
@@ -1238,45 +1211,46 @@ public void preDamageMitigationCalcs(victim, attacker, inflictor, float& damage,
 	else
 		lifestealFactor += GetAttribute(attacker, "lifesteal ability", 0.0);//Lifesteal attribute
 
-	if(MadmilkDuration[victim] > GetGameTime()) // Madmilk
-		lifestealFactor += (MadmilkDuration[victim]-GetGameTime()) * 1.6667 / 100.0;
+	if(MadmilkDuration[victim] > now) // Madmilk
+		lifestealFactor += (MadmilkDuration[victim]-now) * 1.6667 / 100.0;
 
 	if(TF2_IsPlayerInCondition(attacker, TFCond_MedigunDebuff))// Conch
 		lifestealFactor += 0.25;
 	
 	//Then multiplicative sources
-	float vampirePowerup = TF2Attrib_HookValueFloat(0.0, "vampire_powerup", attacker);//Vampire Powerup
-	if(vampirePowerup == 1){
+	float vampirePowerup = g_ClientCache[attacker].vampire;//Vampire Powerup
+	if(vampirePowerup == 1.0){
 		lifestealFactor += 0.85;
 		lsCap *= 3.0;
 	}
-	else if(vampirePowerup == 3){
+	else if(vampirePowerup == 3.0){
 		lifestealFactor += 0.5;
 	}
 	
-	if(IsValidWeapon(weapon))
-		lifestealFactor *= TF2Attrib_HookValueFloat(1.0, "lifesteal_effectiveness", weapon);
+	if(lifestealFactor > 0.0){
+		if(IsValidWeapon(weapon))
+			lifestealFactor *= TF2Attrib_HookValueFloat(1.0, "lifesteal_effectiveness", weapon);
 
-	if(hasBuffIndex(attacker, Buff_Plunder)){
-		Buff plunderBuff;
-		plunderBuff = playerBuffs[attacker][getBuffInArray(attacker, Buff_Plunder)]
-		lifestealFactor *= plunderBuff.severity;
+		int plunderIdx = FindActiveBuff(attacker, Buff_Plunder, now);
+		if(plunderIdx != -1)
+			lifestealFactor *= playerBuffs[attacker][plunderIdx].severity;
 	}
-	if(lifestealFactor > 0){
+	if(lifestealFactor > 0.0){
+		int attackerMaxHP = TF2Util_GetEntityMaxHealth(attacker);
 		float addedLSPool = lifestealFactor * damage / GetResistance(attacker, true);
-		if(vampirePowerup == 3) {
-			if(GetClientHealth(attacker) >= TF2Util_GetEntityMaxHealth(attacker)) {
-				if(Overleech[attacker] < TF2Util_GetEntityMaxHealth(attacker) * 9){
+		if(vampirePowerup == 3.0) {
+			if(GetClientHealth(attacker) >= attackerMaxHP) {
+				if(Overleech[attacker] < attackerMaxHP * 9){
 					Overleech[attacker] += addedLSPool;
 					addedLSPool = 0.0;
 				}
 			}
 		}
 		LSPool[attacker] += addedLSPool;
-		if(LSPool[attacker] > lsCap*TF2Util_GetEntityMaxHealth(attacker)) {
-			LSPool[attacker] = lsCap*TF2Util_GetEntityMaxHealth(attacker);
+		if(LSPool[attacker] > lsCap*attackerMaxHP) {
+			LSPool[attacker] = lsCap*attackerMaxHP;
 		}
-		if(IsValidEntity(inflictor)){
+		if(inflictor > MaxClients && IsValidEntity(inflictor)){
 			char inflictorClassname[32];
 			GetEdictClassname(inflictor, inflictorClassname, sizeof(inflictorClassname));
 			if(StrEqual("tf_projectile_sentryrocket", inflictorClassname)){
@@ -1312,11 +1286,11 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 			return 0.0;
 		}
 
-		if(hasBuffIndex(victim, Buff_DragonDance) && playerBuffs[victim][getBuffInArray(victim, Buff_DragonDance)].inflictor == attacker){
-			int temp = getBuffInArray(victim, Buff_DragonDance);
-			if(playerBuffs[victim][temp].priority != weapon){
-				SDKHooks_TakeDamage(victim,attacker,playerBuffs[victim][temp].inflictor,TF2_GetWeaponclassDPS(attacker, playerBuffs[victim][temp].priority) * TF2_GetDPSModifiers(attacker, playerBuffs[victim][temp].priority) * 2.5,DMG_DISSOLVE|DMG_IGNOREHOOK,_,_,_,false);
-				clearBuff(victim, temp);
+		int ddIdx = FindActiveBuff(victim, Buff_DragonDance, GetGameTime());
+		if(ddIdx != -1 && playerBuffs[victim][ddIdx].inflictor == attacker){
+			if(playerBuffs[victim][ddIdx].priority != weapon){
+				SDKHooks_TakeDamage(victim,attacker,playerBuffs[victim][ddIdx].inflictor,TF2_GetWeaponclassDPS(attacker, playerBuffs[victim][ddIdx].priority) * TF2_GetDPSModifiers(attacker, playerBuffs[victim][ddIdx].priority) * 2.5,DMG_DISSOLVE|DMG_IGNOREHOOK,_,_,_,false);
+				clearBuff(victim, ddIdx);
 				buffChange[victim]=true;
 			}
 		}
@@ -1342,19 +1316,24 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 		
 		float multPerStatusEffect = TF2Attrib_HookValueFloat(0.0, "damage_bonus_per_status_effect_on_self", weapon);
 		if(multPerStatusEffect != 0.0){
-			damage *= 1+multPerStatusEffect*GetAmountOfBuffs(attacker)*GetAmountOfDebuffs(attacker);
+			int buffCount = GetAmountOfBuffs(attacker);
+			if(buffCount > 0)
+				damage *= 1.0 + multPerStatusEffect * buffCount * GetAmountOfDebuffs(attacker);
 		}
+		float now = GetGameTime();
+		float medicRESBonus = 1.0;
 		if(isVictimPlayer && attacker != victim)
 		{
 			float minicritVictimOnHit = TF2Attrib_HookValueFloat(0.0, "mark_for_death_on_hit_duration", weapon);
-			if(minicritVictimOnHit > 0 && minicritVictimOnHit > miniCritStatusVictim[victim]-GetGameTime())
-				miniCritStatusVictim[victim] = GetGameTime()+minicritVictimOnHit;
+			if(minicritVictimOnHit > 0 && minicritVictimOnHit > miniCritStatusVictim[victim]-now)
+				miniCritStatusVictim[victim] = now+minicritVictimOnHit;
 			
 			float rageOnHit = TF2Attrib_HookValueFloat(0.0, "rage_on_hit", weapon);
 			if(rageOnHit != 0.0)
 			{
-				if(GetEntPropFloat(attacker, Prop_Send, "m_flRageMeter") < 100.0)
-					SetEntPropFloat(attacker, Prop_Send, "m_flRageMeter", GetEntPropFloat(attacker, Prop_Send, "m_flRageMeter") + rageOnHit)
+				float rageMeter = GetEntPropFloat(attacker, Prop_Send, "m_flRageMeter");
+				if(rageMeter < 100.0)
+					SetEntPropFloat(attacker, Prop_Send, "m_flRageMeter", rageMeter + rageOnHit);
 			}
 			int hitgroup = GetEntProp(victim, Prop_Data, "m_LastHitGroup");
 			if(damagetype & DMG_BULLET && hitgroup == 1)
@@ -1368,14 +1347,12 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 				}
 				//Fix The Classic's "Cannot Headshot Without Full Charge" while not scoped.
 				float classicDebuff = GetAttribute(weapon, "sniper no headshot without full charge", 0.0);
+				if(classicDebuff == 0.0 && !TF2_IsPlayerInCondition(attacker, TFCond_Zoomed))
 				{
-					if(classicDebuff == 0.0 && !TF2_IsPlayerInCondition(attacker, TFCond_Zoomed))
-					{
-						damagetype |= DMG_CRIT;
-						damagecustom = 1;
-					}
+					damagetype |= DMG_CRIT;
+					damagecustom = 1;
 				}
-				if(TF2Attrib_HookValueFloat(0.0, "precision_powerup", attacker) == 1)
+				if(g_ClientCache[attacker].precision == 1.0)
 				{
 					miniCritStatus[victim] = true;
 					damagecustom = 1;
@@ -1386,20 +1363,23 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 				damage *= 1.3;
 			}
 
-			int drainers = GetEntProp(victim, Prop_Send, "m_nNumHealers");
-			if(drainers > 0)
+			int victimHealers = GetEntProp(victim, Prop_Send, "m_nNumHealers");
+			if(victimHealers > 0)
 			{
-				for(int i = 0;i<drainers;++i){
-					int drainer = TF2Util_GetPlayerHealer(victim,i);
+				int attackerTeam = GetClientTeam(attacker);
+				int victimTeam = GetClientTeam(victim);
+				bool victimOverhealed = (GetClientHealth(victim) > TF2Util_GetEntityMaxHealth(victim));
+				for(int i = 0; i < victimHealers; ++i){
+					int drainer = TF2Util_GetPlayerHealer(victim, i);
 					if(!IsValidClient3(drainer))
 						continue;
 					
 					int healingWeapon = GetEntPropEnt(drainer, Prop_Send, "m_hActiveWeapon");
 					if(!IsValidWeapon(healingWeapon))
 						continue;
-					
-					if(IsOnDifferentTeams(attacker, drainer)){
-						// Using exhaust on vaccinator decreases damage dealt by the average of the resistances.
+
+					int healerTeam = GetClientTeam(drainer);
+					if(healerTeam != attackerTeam){
 						float exhaustCoefficient = TF2Attrib_HookValueFloat(0.0, "vaccinator_exhaust_attribute", healingWeapon);
 						if(exhaustCoefficient > 0.0){
 							float appliedWeakness = 1.0-((TF2Attrib_HookValueFloat(0.0, "medigun_bullet_resist_deployed", healingWeapon)+
@@ -1410,15 +1390,24 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 								medicWeakness = appliedWeakness;
 						}
 					}
+					if(healerTeam == victimTeam){
+						if(victimOverhealed)
+							medicRESBonus += TF2Attrib_HookValueFloat(0.0, "patient_overheal_to_damage_mult", healingWeapon);
+
+						if(TF2_IsPlayerInCondition(drainer, TFCond_UberFireResist) || TF2_IsPlayerInCondition(drainer, TFCond_UberBulletResist) || TF2_IsPlayerInCondition(drainer, TFCond_UberBlastResist))
+							medicRESBonus += GetAttribute(healingWeapon, "ubercharge effectiveness", 1.0)-1.0;
+
+						medicRESBonus *= TF2Attrib_HookValueFloat(1.0, "healing_patient_power", healingWeapon);
+					}
 				}
 			}
 		}
 		char classname[64]; 
 		GetEdictClassname(weapon, classname, sizeof(classname));
 		if(StrEqual(classname, "tf_weapon_syringegun_medic"))
-			damage *= 1.8
-		if(TF2Attrib_HookValueFloat(0.0, "precision_powerup", attacker) == 3){
-			if(! ( StrEqual(classname, "tf_weapon_flamethrower") || StrEqual(classname, "tf_weapon_rocketlauncher_fireball") ) ){
+			damage *= 1.8;
+		if(g_ClientCache[attacker].precision == 3.0){
+			if(!(StrEqual(classname, "tf_weapon_flamethrower") || StrEqual(classname, "tf_weapon_rocketlauncher_fireball"))){
 				damage *= 4.0;
 			}
 		}
@@ -1426,8 +1415,9 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 		int healers = GetEntProp(attacker, Prop_Send, "m_nNumHealers");
 		if(healers > 0)
 		{
-			for(int i = 0;i<healers;++i){
-				int healer = TF2Util_GetPlayerHealer(attacker,i);
+			int attackerTeam = GetClientTeam(attacker);
+			for(int i = 0; i < healers; ++i){
+				int healer = TF2Util_GetPlayerHealer(attacker, i);
 				if(!IsValidClient3(healer))
 					continue;
 				
@@ -1435,7 +1425,7 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 				if(!IsValidWeapon(healingWeapon))
 					continue;
 				
-				if(!IsOnDifferentTeams(attacker, healer)){
+				if(GetClientTeam(healer) == attackerTeam){
 					float appliedBoost = 1.0 + TF2Attrib_HookValueFloat(0.0, "patient_damage_bonus", healingWeapon);
 
 					if(TF2_IsPlayerInCondition(attacker, TFCond_Kritzkrieged))
@@ -1449,34 +1439,6 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 		}
 		damage *= medicBoost * medicWeakness;
 		damage *= TF2Attrib_HookValueFloat(1.0, "dmg_outgoing_mult", weapon);
-
-		//Healers of victim
-		float medicRESBonus = 1.0;
-		if(isVictimPlayer){
-			healers = GetEntProp(victim, Prop_Send, "m_nNumHealers");
-			if(healers > 0)
-			{
-				for(int i = 0;i<healers;++i){
-					int healer = TF2Util_GetPlayerHealer(victim,i);
-					if(!IsValidClient3(healer))
-						continue;
-						
-					int healingWeapon = GetEntPropEnt(healer, Prop_Send, "m_hActiveWeapon");
-					if(!IsValidWeapon(healingWeapon))
-						continue;
-					
-					if(!IsOnDifferentTeams(healer, victim)){
-						if(GetClientHealth(victim) > TF2Util_GetEntityMaxHealth(victim))
-							medicRESBonus += TF2Attrib_HookValueFloat(0.0, "patient_overheal_to_damage_mult", healingWeapon);
-
-						if(TF2_IsPlayerInCondition(healer, TFCond_UberFireResist) || TF2_IsPlayerInCondition(healer, TFCond_UberBulletResist) || TF2_IsPlayerInCondition(healer, TFCond_UberBlastResist))
-							medicRESBonus += GetAttribute(healingWeapon, "ubercharge effectiveness", 1.0)-1.0;
-
-						medicRESBonus *= TF2Attrib_HookValueFloat(1.0, "healing_patient_power", healingWeapon);
-					}
-				}
-			}
-		}
 		damage /= medicRESBonus;
 
 		if(!(damagetype & DMG_PIERCING)){
@@ -1547,55 +1509,36 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 					CreateParticleEx(victim, "heavy_ring_of_fire");
 				}
 			}
-			float bouncingBullets = TF2Attrib_HookValueFloat(0.0, "sniper_charged_shots_bounce", weapon);
-			if(bouncingBullets != 0.0 && LastCharge[attacker] >= 150.0)
+			if(LastCharge[attacker] >= 150.0)
 			{
-				bool isBounced[MAXPLAYERS+1];
-				isBounced[victim] = true
-				int lastBouncedTarget = victim;
-				float lastBouncedPosition[3];
-				GetClientEyePosition(lastBouncedTarget, lastBouncedPosition)
-				LastCharge[attacker] = 0.0;
-				int i = 0
-				int maxBounces = RoundToNearest(bouncingBullets);
-				for(int client=1;client<=MaxClients && i < maxBounces;client++)
+				float bouncingBullets = TF2Attrib_HookValueFloat(0.0, "sniper_charged_shots_bounce", weapon);
+				if(bouncingBullets != 0.0)
 				{
-					if(!IsValidClient3(client)) {continue;}
-					if(!IsPlayerAlive(client)) {continue;}
-					if(!IsOnDifferentTeams(client,attacker)) {continue;}
-					if(isBounced[client]) {continue;}
-
-					float VictimPos[3]; 
-					GetClientEyePosition(client, VictimPos); 
-					if(GetVectorDistance(lastBouncedPosition, VictimPos, true) > 122500.0) {continue;}
-					
-					isBounced[client] = true;
-					GetClientEyePosition(lastBouncedTarget, lastBouncedPosition)
-					lastBouncedTarget = client
-					int iPart1 = CreateEntityByName("info_particle_system");
-					int iPart2 = CreateEntityByName("info_particle_system");
-
-					if (IsValidEdict(iPart1) && IsValidEdict(iPart2))
+					bool isBounced[MAXPLAYERS+1];
+					isBounced[victim] = true;
+					float lastBouncedPosition[3];
+					GetClientEyePosition(victim, lastBouncedPosition);
+					LastCharge[attacker] = 0.0;
+					int i = 0;
+					int maxBounces = RoundToNearest(bouncingBullets);
+					int attackerTeam = GetClientTeam(attacker);
+					char particleName[32];
+					particleName = (attackerTeam == 2) ? "dxhr_sniper_rail_red" : "dxhr_sniper_rail_blue";
+					for(int client=1;client<=MaxClients && i < maxBounces;client++)
 					{
-						char szCtrlParti[32];
-						char particleName[32];
-						particleName = GetClientTeam(attacker) == 2 ? "dxhr_sniper_rail_red" : "dxhr_sniper_rail_blue";
-						Format(szCtrlParti, sizeof(szCtrlParti), "tf2ctrlpart%i", iPart2);
-						DispatchKeyValue(iPart2, "targetname", szCtrlParti);
+						if(!IsValidClient3(client) || !IsPlayerAlive(client) || GetClientTeam(client) == attackerTeam || isBounced[client])
+							continue;
 
-						DispatchKeyValue(iPart1, "effect_name", particleName);
-						DispatchKeyValue(iPart1, "cpoint1", szCtrlParti);
-						DispatchSpawn(iPart1);
-						TeleportEntity(iPart1, lastBouncedPosition, NULL_VECTOR, NULL_VECTOR);
-						TeleportEntity(iPart2, VictimPos, NULL_VECTOR, NULL_VECTOR);
-						ActivateEntity(iPart1);
-						AcceptEntityInput(iPart1, "Start");
+						float VictimPos[3]; 
+						GetClientEyePosition(client, VictimPos); 
+						if(GetVectorDistance(lastBouncedPosition, VictimPos, true) > 122500.0) {continue;}
 						
-						CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart1));
-						CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart2));
+						isBounced[client] = true;
+						SpawnBulletTracer(lastBouncedPosition, VictimPos, particleName);
+						lastBouncedPosition = VictimPos;
+						SDKHooks_TakeDamage(client,attacker,attacker,damage,damagetype|DMG_IGNOREHOOK,_,_,_,false);
+						++i;
 					}
-					SDKHooks_TakeDamage(client,attacker,attacker,damage,damagetype|DMG_IGNOREHOOK,_,_,_,false)
-					++i
 				}
 			}
 			float conferenceBonus = TF2Attrib_HookValueFloat(0.0, "conference_call_damage", weapon);
@@ -1605,6 +1548,7 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 				GetClientEyePosition(victim, victimPos);
 				int tracerCount = RoundToCeil(TF2Attrib_HookValueFloat(1.0, "conference_call_tracer_count", weapon));
 
+				g_PenetratedCount = 0;
 				for(int i = 0; i < 2; ++i){
 					float pos1[3],pos2[3];
 
@@ -1618,8 +1562,8 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 					Handle traceray = TR_TraceRayFilterEx(victimPos, vecangles, MASK_SHOT_HULL, RayType_Infinite, PenetrationCallTrace, attacker);
 					if (TR_DidHit(traceray)) {
 						TR_GetEndPosition(pos1, traceray);
-						delete traceray;
 					}
+					delete traceray;
 					if(i != 1)
 						ScaleVector(vecangles, -1.0);
 					else
@@ -1628,9 +1572,7 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 					Handle traceray2 = TR_TraceRayFilterEx(victimPos, vecangles, MASK_SHOT_HULL, RayType_Infinite, PenetrationCallTrace, attacker);
 					if (TR_DidHit(traceray2)) {
 						TR_GetEndPosition(pos2, traceray2);
-						delete traceray2;
 					}
-
 					delete traceray2;
 					for(int t = 0; t < tracerCount;t++){
 						float offset[3];offset[0] = GetRandomFloat(-10.0, 10.0);offset[1] = GetRandomFloat(-10.0, 10.0);offset[2] = GetRandomFloat(-10.0, 10.0);
@@ -1644,10 +1586,22 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 							SpawnBulletTracer(endpos2, endpos1, "bullet_tracer02_blue");
 					}
 				}
-				for(int i = 1; i< MAXENTITIES; ++i){
-					if(penetrationCount[i] > 0){
-						SDKHooks_TakeDamage(i,attacker,attacker,baseDamage[attacker]*TF2_GetDamageModifiers(attacker, weapon)*conferenceBonus,DMG_BULLET|DMG_IGNOREHOOK,_,_,_,false);
-						penetrationCount[i] = 0;
+				int hitCount = g_PenetratedCount;
+				int hitEnts[64];
+				if(hitCount > 64) hitCount = 64;
+				for(int idx = 0; idx < hitCount; ++idx){
+					int ent = g_PenetratedEnts[idx];
+					hitEnts[idx] = ent;
+					penetrationCount[ent] = 0;
+				}
+				for(int idx = hitCount; idx < g_PenetratedCount; ++idx){
+					penetrationCount[g_PenetratedEnts[idx]] = 0;
+				}
+				g_PenetratedCount = 0;
+				if(hitCount > 0){
+					float confDmg = baseDamage[attacker]*TF2_GetDamageModifiers(attacker, weapon)*conferenceBonus;
+					for(int idx = 0; idx < hitCount; ++idx){
+						SDKHooks_TakeDamage(hitEnts[idx],attacker,attacker,confDmg,DMG_BULLET|DMG_IGNOREHOOK,_,_,_,false);
 					}
 				}
 			}
@@ -1695,19 +1649,26 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 		if(isVictimPlayer){
 			int detonateStacks = RoundToNearest(TF2Attrib_HookValueFloat(0.0, "detonate_afterburn_stacks_on_hit", weapon));
 			float detonateAccumulation = 0.0;
-			for(int i = 0;i<MAX_AFTERBURN_STACKS;++i){
-				if(detonateStacks <= 0)
-					break;
+			int abCount = g_AfterburnCount[victim];
+			if(detonateStacks > 0 && abCount > 0){
+				for(int i = abCount - 1; i >= 0 && detonateStacks > 0; --i){
+					if(playerAfterburn[victim][i].remainingTicks <= 0)
+					{
+						g_TotalAfterburnDPS[victim] -= playerAfterburn[victim][i].damage;
+						playerAfterburn[victim][i] = playerAfterburn[victim][--abCount];
+						continue;
+					}
+					if(playerAfterburn[victim][i].owner != attacker)
+						continue;
 
-				if(playerAfterburn[victim][i].remainingTicks <= 0)
-					continue;
-
-				if(playerAfterburn[victim][i].owner != attacker)
-					continue;
-
-				detonateAccumulation += playerAfterburn[victim][i].damage * playerAfterburn[victim][i].remainingTicks;
-				playerAfterburn[victim][i].remainingTicks = 0;
-				detonateStacks--;
+					detonateAccumulation += playerAfterburn[victim][i].damage * playerAfterburn[victim][i].remainingTicks;
+					g_TotalAfterburnDPS[victim] -= playerAfterburn[victim][i].damage;
+					playerAfterburn[victim][i] = playerAfterburn[victim][--abCount];
+					detonateStacks--;
+				}
+				g_AfterburnCount[victim] = abCount;
+				if(abCount == 0 || g_TotalAfterburnDPS[victim] < 0.0)
+					g_TotalAfterburnDPS[victim] = 0.0;
 			}
 			if(detonateAccumulation > 0){
 				SDKHooks_TakeDamage(victim, attacker, attacker, detonateAccumulation, DMG_BURN|DMG_PREVENT_PHYSICS_FORCE|DMG_IGNOREHOOK, _, _, _, false);
@@ -1742,88 +1703,47 @@ public float genericPlayerDamageModification(victim, attacker, inflictor, float 
 					if(TF2Attrib_HookValueFloat(0.0, "magnify_patient_damage", healingWeapon))
 						pylonCharge[healer] += damage;
 
-					float pylonCap = TF2Util_GetEntityMaxHealth(healer) * GetResistance(healer);
-					if(pylonCharge[healer] >= pylonCap && GetGameTime() >= pylonCooldown[healer]){
-						float pylonDamage = 0.65*pylonCap;
-						pylonCooldown[healer] = GetGameTime()+1.0;
+					if(pylonCharge[healer] > 0.0 && now >= pylonCooldown[healer]){
+						float pylonCap = TF2Util_GetEntityMaxHealth(healer) * GetResistance(healer);
+						if(pylonCharge[healer] >= pylonCap){
+							float pylonDamage = 0.65*pylonCap;
+							pylonCooldown[healer] = now+1.0;
 
-						bool isBounced[MAXPLAYERS+1];
-						isBounced[victim] = true
-						int lastBouncedTarget = victim;
-						float lastBouncedPosition[3], startpos[3];
-						GetClientEyePosition(healer, startpos)
-						GetClientEyePosition(lastBouncedTarget, lastBouncedPosition)
-						int iterations = 0
-						int maxBounces = 5;
+							bool isBounced[MAXPLAYERS+1];
+							isBounced[victim] = true;
+							float lastBouncedPosition[3], startpos[3];
+							GetClientEyePosition(healer, startpos);
+							GetClientEyePosition(victim, lastBouncedPosition);
+							int iterations = 0;
+							int maxBounces = 5;
+							int attackerTeam = GetClientTeam(attacker);
+							char particleName[32];
+							particleName = (attackerTeam == 2) ? "dxhr_sniper_rail_red" : "dxhr_sniper_rail_blue";
 
-						char szCtrlParti[32];
-						char particleName[32];
-						particleName = GetClientTeam(attacker) == 2 ? "dxhr_sniper_rail_red" : "dxhr_sniper_rail_blue";
+							SpawnBulletTracer(startpos, lastBouncedPosition, particleName);
+							SDKHooks_TakeDamage(victim,healer,healer,pylonDamage,DMG_BULLET|DMG_IGNOREHOOK,_,_,_,false);
 
-						{
-							int iPart1 = CreateEntityByName("info_particle_system");
-							int iPart2 = CreateEntityByName("info_particle_system");
-
-							if (IsValidEdict(iPart1) && IsValidEdict(iPart2))
+							for(int client=1;client<=MaxClients && iterations < maxBounces;client++)
 							{
-								Format(szCtrlParti, sizeof(szCtrlParti), "tf2ctrlpart%i", iPart2);
-								DispatchKeyValue(iPart2, "targetname", szCtrlParti);
+								if(!IsValidClient3(client) || !IsPlayerAlive(client) || GetClientTeam(client) == attackerTeam || isBounced[client])
+									continue;
 
-								DispatchKeyValue(iPart1, "effect_name", particleName);
-								DispatchKeyValue(iPart1, "cpoint1", szCtrlParti);
-								DispatchSpawn(iPart1);
-								TeleportEntity(iPart1, startpos, NULL_VECTOR, NULL_VECTOR);
-								TeleportEntity(iPart2, lastBouncedPosition, NULL_VECTOR, NULL_VECTOR);
-								ActivateEntity(iPart1);
-								AcceptEntityInput(iPart1, "Start");
+								float VictimPos[3]; 
+								GetClientEyePosition(client, VictimPos); 
+								if(GetVectorDistance(lastBouncedPosition, VictimPos, true) > 490000.0) {continue;}//700 HU range
 								
-								CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart1));
-								CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart2));
+								isBounced[client] = true;
+								SpawnBulletTracer(lastBouncedPosition, VictimPos, particleName);
+								lastBouncedPosition = VictimPos;
+								SDKHooks_TakeDamage(client,healer,healer,pylonDamage,DMG_BULLET|DMG_IGNOREHOOK,_,_,_,false);
+								++iterations;
 							}
+
+							pylonCharge[healer] -= pylonCap;
+							if(pylonCharge[healer] > pylonCap)
+								pylonCharge[healer] = pylonCap;
+							EmitSoundToAll(SOUND_ARCANESHOOT, 1, _, SNDLEVEL_RAIDSIREN, _, 1.0, _,_,startpos);
 						}
-						SDKHooks_TakeDamage(victim,healer,healer,pylonDamage,DMG_BULLET|DMG_IGNOREHOOK,_,_,_,false)
-
-						for(int client=1;client<=MaxClients && iterations < maxBounces;client++)
-						{
-							if(!IsValidClient3(client)) {continue;}
-							if(!IsPlayerAlive(client)) {continue;}
-							if(!IsOnDifferentTeams(client,attacker)) {continue;}
-							if(isBounced[client]) {continue;}
-
-							float VictimPos[3]; 
-							GetClientEyePosition(client, VictimPos); 
-							if(GetVectorDistance(lastBouncedPosition, VictimPos, true) > 490000.0) {continue;}//700 HU range
-							
-							isBounced[client] = true;
-							GetClientEyePosition(lastBouncedTarget, lastBouncedPosition)
-							lastBouncedTarget = client
-							int iPart1 = CreateEntityByName("info_particle_system");
-							int iPart2 = CreateEntityByName("info_particle_system");
-
-							if (IsValidEdict(iPart1) && IsValidEdict(iPart2))
-							{
-								Format(szCtrlParti, sizeof(szCtrlParti), "tf2ctrlpart%i", iPart2);
-								DispatchKeyValue(iPart2, "targetname", szCtrlParti);
-
-								DispatchKeyValue(iPart1, "effect_name", particleName);
-								DispatchKeyValue(iPart1, "cpoint1", szCtrlParti);
-								DispatchSpawn(iPart1);
-								TeleportEntity(iPart1, lastBouncedPosition, NULL_VECTOR, NULL_VECTOR);
-								TeleportEntity(iPart2, VictimPos, NULL_VECTOR, NULL_VECTOR);
-								ActivateEntity(iPart1);
-								AcceptEntityInput(iPart1, "Start");
-								
-								CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart1));
-								CreateTimer(1.0, Timer_KillParticle, EntIndexToEntRef(iPart2));
-							}
-							SDKHooks_TakeDamage(client,healer,healer,pylonDamage,DMG_BULLET|DMG_IGNOREHOOK,_,_,_,false)
-							++iterations
-						}
-
-						pylonCharge[healer] -= pylonCap;
-						if(pylonCharge[healer] > pylonCap)
-							pylonCharge[healer]  = pylonCap;
-						EmitSoundToAll(SOUND_ARCANESHOOT, 1, _, SNDLEVEL_RAIDSIREN, _, 1.0, _,_,startpos);
 					}
 				}
 			}
@@ -1887,7 +1807,7 @@ public float genericSentryDamageModification(victim, attacker, inflictor, float 
 	}
 	if(projectileDamage[inflictor] > 0.0){
 		damage = projectileDamage[inflictor];
-	}else if(ShouldNotHit[inflictor][victim])
+	}else if(IsShouldNotHit(inflictor, victim))
 		return 0.0;
 		
 	return damage;
@@ -1895,9 +1815,10 @@ public float genericSentryDamageModification(victim, attacker, inflictor, float 
 public void applyDamageAffinities(&victim, &attacker, &inflictor, float &damage, &weapon, &damagetype, &damagecustom)
 {
 	//Now's the time!
+	float attackerSupernova = g_ClientCache[attacker].supernova;
 	if(damagetype & DMG_BURN || damagetype & DMG_SLOWBURN || damagetype & DMG_IGNITE)
 	{
-		if(TF2Attrib_HookValueFloat(0.0, "supernova_powerup", attacker) == 2){
+		if(attackerSupernova == 2.0){
 			damage *= 1.5;
 
 			//No more piercing flames!!!!!
@@ -1928,7 +1849,7 @@ public void applyDamageAffinities(&victim, &attacker, &inflictor, float &damage,
 	}
 	if(damagetype & DMG_SHOCK || damagetype & DMG_ENERGYBEAM)
 	{
-		if(TF2Attrib_HookValueFloat(0.0, "supernova_powerup", attacker) == 3){
+		if(attackerSupernova == 3.0){
 			float buff = 1.0;
 			for(int i = 1;i<=MaxClients;++i){
 				if(isTagged[attacker][i])
@@ -1946,7 +1867,7 @@ void ApplyVaccinatorDamageReduction(int victim, int damagetype, float& damage, f
 		}else if(TF2_IsPlayerInCondition(victim, TFCond_SmallBlastResist)){
 			damage *= ConsumePierce(0.9, pierce);
 		}
-	}else if(damagetype & DMG_BURN | DMG_IGNITE){
+	}else if(damagetype & (DMG_BURN | DMG_IGNITE)){
 		if(TF2_IsPlayerInCondition(victim, TFCond_UberFireResist)){
 			damage *= ConsumePierce(0.25, pierce);
 		}else if(TF2_IsPlayerInCondition(victim, TFCond_SmallFireResist)){

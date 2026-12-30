@@ -285,13 +285,10 @@ int currentitem_level[MAXPLAYERS+1][NB_SLOTS_UED+1]
 int currentitem_idx[MAXPLAYERS+1][NB_SLOTS_UED+1]
 int currentitem_ent_idx[MAXPLAYERS+1][NB_SLOTS_UED+1] 
 int currentitem_catidx[MAXPLAYERS+1][NB_SLOTS_UED+1]
-int upgrades_ref_to_idx[MAXPLAYERS+1][NB_SLOTS_UED+1][MAX_ATTRIBUTES]
 int _u_id;
 int UniqueWeaponRef[MAXPLAYERS+1]
 int client_last_up_slot[MAXPLAYERS+1]
 int client_last_up_idx[MAXPLAYERS+1]
-int blankArray[MAXPLAYERS+1][16]
-int blankArray1[MAXPLAYERS+1][16][MAX_ATTRIBUTES_ITEM];
 int MadmilkInflictor[MAXPLAYERS+1];
 int g_SmokeSprite;
 int g_LightningSprite;
@@ -355,7 +352,6 @@ float OverAllMultiplier
 float DamageDealt[MAXPLAYERS+1]
 float Healed[MAXPLAYERS+1]
 float StartMoneySaved;
-float blankArray2[MAXPLAYERS+1][16][MAX_ATTRIBUTES_ITEM]
 float MenuTimer[MAXPLAYERS +1];
 float ImpulseTimer[MAXPLAYERS +1];
 float g_flLastAttackTime[MAXPLAYERS+1];
@@ -457,7 +453,6 @@ bool immolationActive[MAXPLAYERS+1];
 bool isDeathTick[MAXPLAYERS+1];
 bool replenishStatus;
 bool disableMvMCash;
-bool DOTStacked[MAXENTITIES][MAXENTITIES];
 bool isBotScrambled[MAXPLAYERS+1];
 bool isMvM;
 bool hasSupernovaSplashed[MAXPLAYERS+1];
@@ -472,7 +467,6 @@ TFClassType allowedBotClasses[] = {TFClass_Scout,TFClass_Soldier,TFClass_Pyro,TF
 //MvM
 int currentupgrades_idx_mvm_checkpoint[MAXPLAYERS+1][NB_SLOTS_UED+1][MAX_ATTRIBUTES_ITEM]
 int currentupgrades_number_mvm_checkpoint[MAXPLAYERS+1][NB_SLOTS_UED+1]
-int upgrades_ref_to_idx_mvm_checkpoint[MAXPLAYERS+1][NB_SLOTS_UED+1][MAX_ATTRIBUTES]
 int UniqueWeaponRef_mvm_checkpoint[MAXPLAYERS+1]
 int currentupgrades_restriction_mvm_checkpoint[MAXPLAYERS+1][NB_SLOTS_UED+1][5];
 float currentupgrades_val_mvm_checkpoint[MAXPLAYERS+1][NB_SLOTS_UED+1][MAX_ATTRIBUTES_ITEM]
@@ -511,9 +505,9 @@ int homingTicks[MAXENTITIES];
 Function locusMinesFunction[MAXENTITIES];
 float locusMinesRadius[MAXENTITIES]; //Make sure this is ^2
 int locusMinesProjCount[MAXENTITIES];
-//Attack Counter for anti-shotgun, max queue of 30.
-bool hasHit[MAXENTITIES][30];
-int currentAttackCounter;
+//Attack Counter for anti-shotgun
+int g_LastHitAttackCounter[MAXENTITIES];
+int currentAttackCounter = 1;
 int projectileAttackCounter[MAXENTITIES];
 
 // copy and pasted voteslop :wilted_rose:
@@ -527,3 +521,72 @@ enum VoteType
 };
 
 VoteType g_VoteType = difficulty;
+
+// Phase 1 hot-path tracking & dirty-check caches
+#define TRACK_HOMING    (1 << 0)
+#define TRACK_SENTRY    (1 << 1)
+#define TRACK_FIREBALL  (1 << 2)
+#define TRACK_AIMLESS   (1 << 3)
+#define TRACK_BOOMERANG (1 << 4)
+
+ArrayList g_HomingEntities;
+ArrayList g_SentryEntities;
+ArrayList g_FireballEntities;
+ArrayList g_AimlessEntities;
+ArrayList g_BoomerangEntities;
+int g_TrackedMask[MAXENTITIES];
+float g_FireballMaxDistSq[MAXENTITIES];
+bool isProjectile[MAXENTITIES];
+
+enum struct BuffAppliedCache {
+	bool initialized;
+	float additiveDamageRaw;
+	float damageMult;
+	float attackSpeedInv;
+	float moveSpeedMult;
+	float damageTakenMult;
+	float armorPen;
+	float airblastRes;
+	float critBlock;
+}
+BuffAppliedCache g_BuffApplied[MAXPLAYERS+1];
+float g_flNextBuffHud[MAXPLAYERS+1];
+bool g_HasActiveRecoup[MAXPLAYERS+1];
+bool g_HasCorrosiveDOT[MAXPLAYERS+1];
+int g_Boss2GroundState[MAXPLAYERS+1];
+int g_Boss2LastWeapon[MAXPLAYERS+1];
+float g_LastGravity[MAXPLAYERS+1];
+
+// Phase 2 compact counters & hit-list
+int g_AfterburnCount[MAXPLAYERS+1];
+float g_TotalAfterburnDPS[MAXPLAYERS+1];
+int g_RecoupCount[MAXPLAYERS+1];
+int g_PenetratedEnts[256];
+int g_PenetratedCount;
+
+// Phase 3 combat cache & lookup maps
+enum struct ClientCombatCache {
+	float strength;
+	float resistance;
+	float vampire;
+	float regeneration;
+	float precision;
+	float agility;
+	float knockout;
+	float king;
+	float plague;
+	float supernova;
+	float inverter;
+	float revenge;
+	float juggernaut;
+	float bossType;
+	float guardianRedirect;
+}
+ClientCombatCache g_ClientCache[MAXPLAYERS+1];
+int g_GuardianCount[4];
+StringMap g_WeaponDPSMap;
+StringMap g_WeaponCatMap;
+
+// Phase 4 handle & timer deduplication globals
+Cookie g_hThirdPersonCookie;
+bool g_UberCheckActive[MAXENTITIES];

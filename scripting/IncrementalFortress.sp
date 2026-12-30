@@ -33,7 +33,7 @@
 #define RED 0
 #define BLUE 1
 #define NB_SLOTS_UED 6
-#define MAX_ATTRIBUTES 7000
+#define MAX_ATTRIBUTES 1500
 #define MAX_ATTRIBUTES_ITEM 65
 #define LISTS 200
 #define LISTS_CATEGORIES 9
